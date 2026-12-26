@@ -1,4 +1,4 @@
-import { decimalText, fixed, parseContractJson } from "@xian-tech/client";
+import { fixed, NO_COMMAS, parseContractJson } from "@xian-tech/client";
 
 export type RuntimeFixed = { __fixed__: string };
 export type RuntimeNumeric = number | bigint | RuntimeFixed;
@@ -17,7 +17,7 @@ function safeBigIntToNumber(value: bigint): number | bigint {
 
 function parseFixedInput(value: string): RuntimeFixed | null {
   try {
-    return fixed(decimalText(value));
+    return fixed(value.trim());
   } catch {
     return null;
   }
@@ -65,7 +65,7 @@ export function parsePositiveIntegerInput(value: string): number | bigint | null
 }
 
 export function parseAmountInput(value: string): RuntimeNumeric | null {
-  const trimmed = decimalText(value);
+  const trimmed = value.trim();
   if (INTEGER_PATTERN.test(trimmed)) {
     return parsePositiveIntegerInput(trimmed);
   }
@@ -78,7 +78,7 @@ export function parseAmountInput(value: string): RuntimeNumeric | null {
 
 function parseDecimalInput(value: string): RuntimeFixed {
   const parsed = parseFixedInput(value);
-  if (parsed == null) throw new Error("Enter a number.");
+  if (parsed == null) throw new Error(value.includes(",") ? NO_COMMAS : "Enter a number.");
   return parsed;
 }
 

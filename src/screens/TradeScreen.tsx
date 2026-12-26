@@ -215,7 +215,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
   }, [fromToken, toToken, tokens]);
 
   const from = tokenByContract(snapshot, fromToken);
-  const { amount, isMax, setAmount, takeAll } = useAmount(from?.balance ?? "0");
+  const { amount, isMax, setAmount, typeAmount, takeAll } = useAmount(from?.balance ?? "0");
   const quoteState = useMemo(() => quoteFor(snapshot, fromToken, toToken, amount), [amount, fromToken, snapshot, toToken]);
 
   const isTracked = (token: WalletDexTokenInfo | null) => state.watchedAssets.some(({ contract }) => contract === token?.contract);
@@ -553,7 +553,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
           amount={amount}
           onMax={handleMax}
           onAmountChange={(value) => {
-            setAmount(value);
+            typeAmount(value);
             setReviewedSwap(null);
             setApprovalNotice(null);
           }}

@@ -29,7 +29,7 @@ import {
   parseAmountInput,
   type RuntimeNumeric
 } from "../lib/runtime-input";
-import { AMOUNT_HINT } from "../lib/dex";
+import { amountHint } from "../lib/dex";
 import {
   scheduleTransactionStatusToast,
   showTransactionSentToast,
@@ -76,14 +76,14 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
   const tokenAsset = state.watchedAssets.find((a) => a.contract === activeToken);
   const tokenSymbol = assetSymbol(tokenAsset ?? { contract: activeToken });
   const tokenBal = state.assetBalances[activeToken] ?? "0";
-  const { amount, isMax, setAmount, takeAll } = useAmount(tokenBal === "null" ? "0" : tokenBal);
+  const { amount, isMax, setAmount, typeAmount, takeAll } = useAmount(tokenBal === "null" ? "0" : tokenBal);
 
   const handleMax = () => { lightTap(); takeAll(); };
 
   const startReview = async (typed: string, confirmed = false, wanted = amount, canLower = isMax): Promise<void> => {
     const context = review.capture();
     const parsedAmount = parseAmountInput(wanted);
-    if (parsedAmount == null) { setError(AMOUNT_HINT); return; }
+    if (parsedAmount == null) { setError(amountHint(wanted)); return; }
     setError(null); setEstimating(true);
     try {
       const recipient = (await rpc.lookupAccount(typed)) ?? { account: typed, name: null, image: null };
@@ -223,7 +223,7 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
         <Input
           accessibilityLabel="Amount"
           value={amount}
-          onChangeText={setAmount}
+          onChangeText={typeAmount}
           placeholder="0.00"
           keyboardType="decimal-pad"
           style={styles.amountInput}

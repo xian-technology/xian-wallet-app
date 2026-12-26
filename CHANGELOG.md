@@ -24,7 +24,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
-- An amount like "1,000" is refused. The wallet read it as 1, while it shows a
+- A comma typed into an amount shows as a point at once, and a pasted amount
+  with a comma is refused. The wallet read "1,000" as 1, while it shows a
   thousand the same way.
 - A transaction you approved for a WalletConnect site can no longer be sent a
   second time after the app was closed before the site had its answer.

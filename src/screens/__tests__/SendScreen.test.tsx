@@ -70,6 +70,20 @@ describe("SendScreen", () => {
     jest.useRealTimers();
   });
 
+  it("shows a comma from the number keys as a point, and refuses a pasted thousand", async () => {
+    const screen = await render(<SendScreen navigation={{ navigate: jest.fn() } as never} route={{ params: { token: "currency" } } as never} />);
+    const amount = () => screen.getByLabelText("Amount");
+    await fireEvent.changeText(amount(), "1");
+    await fireEvent.changeText(amount(), "1,");
+    await fireEvent.changeText(amount(), "1.5");
+    expect(amount().props.value).toBe("1.5");
+    await fireEvent.changeText(amount(), "1,000");
+    expect(amount().props.value).toBe("1,000");
+    await fireEvent.changeText(screen.getByPlaceholderText("Name or address"), "ab".repeat(32));
+    await fireEvent.press(screen.getByText("Review"));
+    expect(screen.getByText("Use a point for decimals, like 1.5, and no commas.")).toBeTruthy();
+  });
+
   it("opens private XIAN without putting the public draft in navigation", async () => {
     const navigate = jest.fn();
     const screen = await render(<SendScreen navigation={{ navigate } as never} route={{ params: { token: "currency" } } as never} />);

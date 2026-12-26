@@ -38,6 +38,7 @@ import { createPrivatePayments } from "../lib/private-payments";
 import { PrivateEngine } from "../private/PrivateEngine";
 import type { PrivateEngineBridge } from "../private/bridge";
 import { formatNumber } from "../lib/format";
+import { typedDecimal } from "../lib/typed-decimal";
 import { formatFee } from "../lib/unused-chi";
 import { useWallet } from "../lib/wallet-context";
 import { activityNetworkKey, finalizeLocalActivityTx } from "../lib/local-activity";
@@ -756,7 +757,7 @@ export function PrivatePaymentsScreen({
                   label="Amount in XIAN"
                   value={amount}
                   editable={!busy && op !== "deposit"}
-                  onChangeText={setAmount}
+                  onChangeText={(text) => setAmount((before) => typedDecimal(before, text))}
                   keyboardType="decimal-pad"
                 />
                 {op === "deposit"

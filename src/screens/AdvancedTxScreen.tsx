@@ -16,6 +16,7 @@ import { useWallet } from "../lib/wallet-context";
 import { useTransactionReview } from "../lib/transaction-review";
 import { lightTap, successTap, errorTap } from "../lib/haptics";
 import { parsePositiveIntegerInput, parseTypedInput, typedInputHint } from "../lib/runtime-input";
+import { typedDecimal } from "../lib/typed-decimal";
 import {
   scheduleTransactionStatusToast,
   showTransactionSentToast,
@@ -119,7 +120,8 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
   // What was wrong is being put right.
   useEffect(() => setError(null), [contract, func, args, chi]);
 
-  const updateArg = (id: string, val: string) => setArgs(args.map((a) => a.id === id ? { ...a, value: val } : a));
+  const updateArg = (id: string, text: string) => setArgs((current) => current.map((arg) =>
+    arg.id === id ? { ...arg, value: arg.type === "decimal" ? typedDecimal(arg.value, text) : text } : arg));
 
   const handleReview = async () => {
     const context = review.capture();

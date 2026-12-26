@@ -105,6 +105,9 @@ describe("AdvancedTxScreen", () => {
     await fireEvent.changeText(screen.getByLabelText("Contract"), "con_dex");
     await act(async () => { jest.advanceTimersByTime(500); });
     await fireEvent.press(await screen.findByText("swap"));
+    await fireEvent.changeText(screen.getByLabelText("amount (decimal)"), "1");
+    await fireEvent.changeText(screen.getByLabelText("amount (decimal)"), "1,");
+    expect(screen.getByLabelText("amount (decimal)").props.value).toBe("1.");
     await fireEvent.changeText(screen.getByLabelText("amount (decimal)"), "1.5");
     await fireEvent.changeText(screen.getByLabelText("deadline (datetime.datetime)"), "2026-12-31 23:59");
     await fireEvent.press(screen.getByText("Review transaction"));

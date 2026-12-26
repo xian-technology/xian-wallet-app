@@ -18,19 +18,16 @@ describe("runtime-input", () => {
 
   it("parses amounts without forcing oversized integers through Number", () => {
     expect(parseAmountInput("12.5")).toEqual({ __fixed__: "12.5" });
-    expect(parseAmountInput("12,5")).toEqual({ __fixed__: "12.5" });
+    expect(parseAmountInput(" 12.5 ")).toEqual({ __fixed__: "12.5" });
     expect(parseAmountInput("9007199254740993")).toBe(9007199254740993n);
     expect(parseAmountInput("-1")).toBeNull();
     expect(parseAmountInput("nope")).toBeNull();
   });
 
   // The wallet shows a balance of a thousand as "1,000", so that must not be read as 1.
-  it("refuses a comma that may separate thousands", () => {
-    expect(parseAmountInput("1,000")).toBeNull();
-    expect(parseAmountInput(" 12,345 ")).toBeNull();
-    expect(() => parseTypedInput("999,999", "decimal")).toThrow("Enter a number.");
-    expect(parseAmountInput("0,125")).toEqual({ __fixed__: "0.125" });
-    expect(parseAmountInput("1,0000")).toEqual({ __fixed__: "1" });
+  it.each(["1,000", " 12,345 ", "0,125", "1,5"])("refuses the comma in %j", (text) => {
+    expect(parseAmountInput(text)).toBeNull();
+    expect(() => parseTypedInput(text, "decimal")).toThrow("Use a point for decimals, like 1.5, and no commas.");
   });
 
   it("reads a list or dict also when the contract says what it holds", () => {
