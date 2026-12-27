@@ -28,7 +28,7 @@ jobs:
       - name: Check the release
         id: notes
         if: github.ref_type == 'tag'
-        uses: xian-technology/xian-meta/.github/actions/check-release@46aad7cfbdef45b0964f031282e79685f8733a74 # main
+        uses: xian-technology/xian-meta/.github/actions/check-release@62252d917dbbaecee275061d1ec4d4b1f745a5c4 # main
         with:
           file: xian-wallet-mobile/CHANGELOG.md
 
@@ -249,7 +249,7 @@ jobs:
           mv ../SHA256SUMS .
 
       - name: Create GitHub release
-        uses: xian-technology/xian-meta/.github/actions/github-release@46aad7cfbdef45b0964f031282e79685f8733a74 # main
+        uses: xian-technology/xian-meta/.github/actions/github-release@62252d917dbbaecee275061d1ec4d4b1f745a5c4 # main
         with:
           name: xian-wallet-mobile
           notes: ${{ needs.build.outputs.notes }}
