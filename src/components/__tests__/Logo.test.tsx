@@ -43,6 +43,23 @@ it("shows the letter until the picture is there, and when it never comes", async
   expect(screen.queryByText("D")).toBeNull();
 });
 
+it.each([svg, `data:image/svg+xml,${encodeURIComponent(svg)}`])("draws an SVG from the chain without the network: %s", async (uri) => {
+  const screen = await render(logo(uri));
+  expect(screen.getByTestId("logo-svg", { includeHiddenElements: true })).toBeTruthy();
+  expect(fetched).not.toHaveBeenCalled();
+});
+
+it.each([
+  "<svg><image href='https://a.example/x.png'/></svg>",
+  `data:image/svg+xml;base64,${btoa("<svg><image href='https://a.example/x.png'/></svg>")}`
+])("shows the letter for an SVG from the chain that points at another server: %s", async (uri) => {
+  const screen = await render(logo(uri));
+  await settle();
+  expect(screen.getByText("D")).toBeTruthy();
+  expect(screen.queryByTestId("logo-svg")).toBeNull();
+  expect(fetched).not.toHaveBeenCalled();
+});
+
 it("shows any other picture with the image element, and the letter without a picture", async () => {
   const screen = await render(logo("https://dao.example/icon.png"));
   const image = screen.getByTestId("logo-image", { includeHiddenElements: true });

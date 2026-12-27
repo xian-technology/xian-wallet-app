@@ -663,7 +663,7 @@ function routeText(snapshot: WalletDexSnapshot | null, quote: DexQuote): string 
 
 function DexTokenAvatar({ token, tracked, size = 34 }: { token: WalletDexTokenInfo; tracked: boolean; size?: number }) {
   return (
-    <TokenAvatar contract={token.contract} symbol={tokenSymbol(token)} icon={token.logoUrl ?? token.logoSvg ?? undefined} tracked={tracked} size={size} />
+    <TokenAvatar contract={token.contract} symbol={tokenSymbol(token)} icon={token.logoSvg ?? token.logoUrl ?? undefined} tracked={tracked} size={size} />
   );
 }
 

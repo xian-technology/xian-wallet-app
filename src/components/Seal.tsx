@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Image, View, type ViewStyle } from "react-native";
 import Svg, { Path, SvgXml } from "react-native-svg";
 import { accountSealPath, SEAL_CELLS } from "../lib/account-seal";
+import { drawableSvg } from "../lib/svg";
 import { MARK_PATH, MARK_VIEW_BOX } from "../theme/brand";
 import { PAPER, useColors } from "../theme";
 
@@ -40,21 +41,6 @@ export function Watermark({ size, style }: { size: number; style?: ViewStyle }) 
       <Mark size={size} color={ink} />
     </View>
   );
-}
-
-/**
- * The markup of an SVG data URL, or null if it may point outside itself:
- * react-native-svg, unlike an image element, would load what it points at.
- */
-export function drawableSvg(url: string): string | null {
-  try {
-    const [head, body] = [url.slice(0, url.indexOf(",")), url.slice(url.indexOf(",") + 1)];
-    const svg = head.endsWith(";base64") ? atob(body) : decodeURIComponent(body);
-    const drawn = svg.replace(/\sxmlns(?::\w+)?=(["'])https?:\/\/www\.w3\.org\/[^"']*\1/g, "");
-    return /<[^>\s]*image|@import|<!|&#|\/\//i.test(drawn) ? null : svg;
-  } catch {
-    return null;
-  }
 }
 
 /** Tells accounts apart at a glance; the address stays the identity. `image` is the picture of the account's name. */

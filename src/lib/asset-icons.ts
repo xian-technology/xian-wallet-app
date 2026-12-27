@@ -27,7 +27,7 @@ export async function loadMissingAssetIcons(
       .map(async ({ contract }) => {
         try {
           const { logoUrl, logoSvg } = await getTokenMetadata(contract);
-          const icon = logoUrl ?? logoSvg;
+          const icon = logoSvg ?? logoUrl;
           if (icon) icons.set(contract, icon);
         } catch (error) {
           if (isMissingContractError(error)) missing.set(contract, messageFromUnknown(error));

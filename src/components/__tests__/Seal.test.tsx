@@ -1,7 +1,8 @@
 import React from "react";
 import { fireEvent, render } from "@testing-library/react-native";
 import { describe, expect, it } from "@jest/globals";
-import { AccountSeal, drawableSvg } from "../Seal";
+import { drawableSvg } from "../../lib/svg";
+import { AccountSeal } from "../Seal";
 
 const svgUrl = (svg: string) => `data:image/svg+xml,${encodeURIComponent(svg)}`;
 const DOT = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="4"/></svg>';

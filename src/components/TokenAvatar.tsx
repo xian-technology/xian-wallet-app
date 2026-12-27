@@ -1,22 +1,22 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 
+import { isEmbeddedSvg } from "../lib/svg";
 import { fonts, PAPER } from "../theme";
-import { isInlineSvg, Logo } from "./Logo";
+import { Logo } from "./Logo";
 import { Seal } from "./Seal";
 
 /**
  * The logo to load, or undefined for the letter avatar. A logo is a URL or SVG
- * the token's issuer chose, and react-native-svg follows URLs inside inline SVG,
- * so nothing is loaded for a token the user does not track, and only inline
- * SVG, data: images and https logos for one it does.
+ * the token's issuer chose, so nothing is shown for a token the user does not
+ * track, and only inline SVG, data: images and https logos for one it does.
  */
 export function tokenLogo(icon: string | undefined, tracked: boolean): string | undefined {
   const trimmed = icon?.trim();
   if (!tracked || !trimmed) {
     return undefined;
   }
-  return isInlineSvg(trimmed) || /^(https:\/\/|data:image\/)/i.test(trimmed) ? trimmed : undefined;
+  return isEmbeddedSvg(trimmed) || /^(https:\/\/|data:image\/)/i.test(trimmed) ? trimmed : undefined;
 }
 
 /** Muted inks with white letters on them; saturated red is left to the seal. */

@@ -196,6 +196,11 @@ describe("overlapping wallet changes", () => {
     });
   });
 
+  it("prefers the icon on the chain to one on a server that would see who is looking", async () => {
+    const result = await loadMissingAssetIcons(wallet, async () => ({ logoUrl: "https://x.example/logo.png", logoSvg: "<svg/>" }));
+    expect(result.watchedAssets[0]).toMatchObject({ icon: "<svg/>" });
+  });
+
   it("does not write when no metadata was found", async () => {
     mockAsyncStorage.setItem.mockClear();
     const result = await loadMissingAssetIcons(wallet, async () => { throw new Error("offline"); });

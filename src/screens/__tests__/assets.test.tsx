@@ -208,7 +208,7 @@ describe("tokens the user owns but has not listed", () => {
 
   it("shows them on Home with their balance, and lists one at a tap", async () => {
     rpc.getTokenBalances.mockResolvedValue([held("currency", "XIAN"), held("con_rose", "RSE"), held("con_xdt", "XDT")]);
-    rpc.getTokenMetadata.mockResolvedValue({ name: "XDT token", symbol: "XDT", logoUrl: null, logoSvg: null });
+    rpc.getTokenMetadata.mockResolvedValue({ name: "XDT token", symbol: "XDT", logoUrl: "https://x.example/logo.png", logoSvg: "<svg/>" });
     const screen = await home();
     expect(await screen.findByText("Found on your address")).toBeTruthy();
     expect(rpc.getTokenBalances).toHaveBeenCalledWith(alice.publicKey);
@@ -219,7 +219,7 @@ describe("tokens the user owns but has not listed", () => {
 
     await fireEvent.press(screen.getByLabelText("Add XDT, con_xdt"));
     await waitFor(() => expect(mockUpdateWalletState).toHaveBeenCalled());
-    expect(savedState().watchedAssets.at(-1)).toMatchObject({ contract: "con_xdt", symbol: "XDT" });
+    expect(savedState().watchedAssets.at(-1)).toMatchObject({ contract: "con_xdt", symbol: "XDT", icon: "<svg/>" });
   });
 
   it("looks again when the balances were refreshed", async () => {
