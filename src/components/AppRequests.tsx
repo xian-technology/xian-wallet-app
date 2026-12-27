@@ -193,7 +193,15 @@ function SignatureFacts({ request, ...trust }: TrustChoice & { request: DappSess
   return (
     <>
       <VerificationNotice verification={request.verification} />
+      {request.payout?.warning && <Banner tone="danger">{request.payout.warning}</Banner>}
       {payload.revealed && <Banner tone="danger">{HIDDEN_CHARACTERS_WARNING}</Banner>}
+      {request.payout && request.payout.facts.length > 0 && (
+        <Card>
+          {request.payout.facts.map(({ label, value, monospace }) => (
+            <Fact key={label} label={label} value={revealHiddenCharacters(value).text} mono={monospace} />
+          ))}
+        </Card>
+      )}
       <Card>
         <Fact label="Request" value={requestTitle(request)} mono />
         <Fact label="Method" value={request.request.method} mono />
@@ -254,8 +262,8 @@ function SignatureQuestion({ request, sync }: { request?: DappSessionRequest; sy
     <>
       <AppDialog
         visible={request !== undefined && !confirmingBroad}
-        title="Approve request?"
-        message={request && `${request.sessionName} asks for your signature.`}
+        title={request?.payout?.title ?? "Approve request?"}
+        message={request && [`${request.sessionName} asks for your signature.`, request.payout?.description].filter(Boolean).join(" ")}
         onRequestClose={reject}
         actions={[
           { title: "Reject", variant: "secondary", onPress: reject, disabled: busy },

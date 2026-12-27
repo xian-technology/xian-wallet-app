@@ -10,6 +10,7 @@ const mockRespondSessionRequest = jest.fn(async (_input: unknown) => undefined);
 const mockBroadcast = jest.fn() as jest.Mock;
 const mockSigningChainId = jest.fn(async () => MOCK_CHAIN_ID) as jest.Mock;
 const mockEstimateChi = jest.fn() as jest.Mock;
+const mockGetState = jest.fn(async (..._key: unknown[]): Promise<unknown> => ({ status: "waiting", contract_name: "currency", amount: 5, to: "bob" }));
 const mockApproveSession = jest.fn() as jest.Mock;
 const mockRejectSession = jest.fn() as jest.Mock;
 const mockDisconnectSession = jest.fn(async (_input: { topic: string }) => undefined);
@@ -76,22 +77,11 @@ jest.mock(
 jest.mock(
   "@xian-tech/provider",
   () => ({
+    // Reading a request and the parts about the treasury are the real ones.
+    ...jest.requireActual<object>("../../../node_modules/@xian-tech/provider/dist/treasury.js"),
     createXianDappPolicyForRequest: jest.fn(() => null),
     findMatchingXianDappPolicy: jest.fn(() => ({ matched: false })),
-    parseXianDappAction: jest.fn((request: { method: string; params?: unknown }) => {
-      if (request.method !== "xian_sendCall") return null;
-      const root = (Array.isArray(request.params) ? request.params[0] : request.params) as {
-        intent: Record<string, unknown>;
-      };
-      const intent = root.intent;
-      return {
-        method: request.method,
-        contract: intent.contract,
-        function: intent.function,
-        chi: intent.chiSupplied ?? intent.chi,
-        kwargs: intent.kwargs,
-      };
-    }),
+    parseXianDappAction: jest.requireActual<{ parseXianDappAction: unknown }>("../../../node_modules/@xian-tech/provider/dist/permissions.js").parseXianDappAction,
     xianChainIdFromCaip2: (value: string) =>
       value.startsWith("xian:") ? value.slice("xian:".length) : null,
   }),
@@ -133,6 +123,9 @@ jest.mock("../rpc-client", () => ({
     }
     async estimateChi(...args: unknown[]) {
       return mockEstimateChi(...args);
+    }
+    async getState(...key: unknown[]) {
+      return mockGetState(...key);
     }
     async receiptWithin(...args: unknown[]) {
       return mockReceiptWithin(...args);
@@ -763,6 +756,15 @@ describe("WalletConnect request resolution", () => {
     await expect(queueSendCall()).rejects.toThrow("request was not queued");
     expect(told).toHaveBeenCalledTimes(1);
     expect(await queueSendCall()).toBeGreaterThan(0);
+  });
+
+  it.each(["pay", "cancel_payout"])("reads what dao.%s is about and offers no rule for it", async (fn) => {
+    const call = { contract: "dao", function: fn, kwargs: { proposal_id: 7 }, chi: 1000 };
+    const id = await queueSendCall(call);
+    const { payout, trustSuggestion } = getWalletConnectState().requests.find((request) => request.id === id)!;
+    expect(mockGetState).toHaveBeenCalledWith("dao", "payouts", ["7"]);
+    expect(payout?.facts).toContainEqual({ label: "Amount", value: "5 XIAN" });
+    expect(trustSuggestion).toBeUndefined();
   });
 
   it("answers a send-call whose simulation fails with the failure, without asking", async () => {

@@ -81,6 +81,17 @@ describe("AppRequests", () => {
     }
   });
 
+  it("shows what a payout of the treasury pays, or why that can't be shown", async () => {
+    const payout = { title: "Pay from the treasury", description: "The treasury pays.", facts: [{ label: "Amount", value: "5 of the token con_\u202epaper" }, { label: "Recipient", value: "ab".repeat(32) }], warning: null };
+    stateWith({ requests: [{ ...REQUEST, payout }] });
+    const screen = await renderQuestion();
+    for (const text of [payout.title, "Dapp asks for your signature. The treasury pays.", "ab".repeat(32)]) expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.getByText(/^5 of the token con_\[/)).toBeTruthy();
+    await screen.unmount();
+    stateWith({ requests: [{ ...REQUEST, payout: { ...payout, facts: [], warning: "It can't be read." } }] });
+    expect((await renderQuestion()).getByText("It can't be read.")).toBeTruthy();
+  });
+
   it("leads to the one step when a site asked an account that needs new keys", async () => {
     await renderQuestion();
     await act(async () => mockNeedsNewKeys("This account needs new keys."));

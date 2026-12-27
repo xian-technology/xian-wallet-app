@@ -18,10 +18,13 @@ import {
 } from "@xian-tech/client";
 import {
   createXianDappPolicyForRequest,
+  describeTreasuryPayout,
   findMatchingXianDappPolicy,
+  isTreasuryPayoutCall,
   parseXianDappAction,
   xianChainIdFromCaip2,
   type BroadcastMode,
+  type TreasuryPayoutView,
   type XianDappPolicy,
   type XianDappPolicyArgumentScope,
   type XianProviderRequest,
@@ -126,6 +129,8 @@ export interface DappSessionRequest {
   // so the approval can say what the limit's unused chi costs.
   chiEstimate?: { estimated: number; supply: number };
   chiRate?: number | null;
+  /** What a call about a payout of the treasury pays: its arguments only have the number. */
+  payout?: TreasuryPayoutView | null;
   trustSuggestion?: {
     label: string;
     description: string;
@@ -590,7 +595,7 @@ function requestSummary(
   const action = parseXianDappAction(request);
   // An auto-approval rule needs a chi cap, so none is offered without one.
   const target =
-    action?.contract && action.function && hasChi(action.chi)
+    action?.contract && action.function && hasChi(action.chi) && !isTreasuryPayoutCall(action)
       ? `${action.contract}.${action.function}`
       : undefined;
   return {
@@ -655,6 +660,10 @@ async function siteChiEstimate(
     return {};
   }
 }
+
+const treasuryPayout = (request: XianProviderRequest) =>
+  describeTreasuryPayout(parseXianDappAction(request), async (contract, variable, keys) =>
+    rpcClientForState((await loadWalletState())!).getState(contract, variable, keys));
 
 function chiLessSendCall(
   request: XianProviderRequest
@@ -901,6 +910,7 @@ function attachListeners(client: WalletKitClient): void {
         emitChange();
         return;
       }
+      pending = { ...pending, payout: await treasuryPayout(pending.request) };
       requests = [
         ...requests.filter((entry) => entry.id !== pending.id),
         pending
