@@ -178,7 +178,7 @@ export function ValidatorList({ validators, open }: { validators: StakingValidat
         key={validator.account}
         title={validatorName(validator)}
         note={`Keeps ${validator.fee} % · ${wholeXian(validator.total)} staked${validator.name ? ` · ${shortAddress(validator)}` : ""}`}
-        noteLines={2}
+        noteLines={3}
         lead={<AccountSeal address={validator.account} />}
         attention={text ? label : undefined}
         leads="in"
