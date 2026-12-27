@@ -30,7 +30,9 @@ const wallet = {
 let mockStored: Record<string, unknown> = wallet;
 /** What another part of the wallet writes while the private wallet saves. */
 let mockMeanwhile: Record<string, unknown> = {};
+const mockReason = jest.fn(async (): Promise<string | null> => null);
 jest.mock("../wallet-controller", () => ({
+  reasonForNewKeys: () => mockReason(),
   privateSessionGeneration: () => 1,
   loadUnlockedWalletMaterial: async () => {
     const state = mockStored;
@@ -59,6 +61,15 @@ it("rejects a withdrawal over the selected network's maximum before proving or s
   expect(mockFeeCap).toHaveBeenCalledWith(privateHistoryOptions(mockPin));
   expect(prove).not.toHaveBeenCalled();
   expect(mockSend).not.toHaveBeenCalled();
+});
+
+it("says before anything is prepared that an account needs new keys", async () => {
+  mockReason.mockResolvedValueOnce("This account needs new keys.");
+  const prove = jest.fn();
+  await expect(createPrivatePayments(prove).run({
+    action: "prepare", password: "example", intent: { op: "allowance", amount: "10", recipient: "", chi: "estimate" },
+  })).rejects.toThrow("This account needs new keys.");
+  expect(prove).not.toHaveBeenCalled();
 });
 
 it("estimates the public allowance using the pinned network's budget", async () => {

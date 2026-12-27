@@ -110,6 +110,7 @@ jest.mock("../storage", () => ({
   upsertTrustedDappPolicy: jest.fn(async () => undefined),
 }));
 jest.mock("../wallet-controller", () => ({
+  reasonForNewKeys: jest.fn(async () => null),
   loadUnlockedWalletMaterial: jest.fn(async () => ({
     state: {
       publicKey: MOCK_ACCOUNT,
@@ -193,6 +194,7 @@ import {
   getWalletConnectState,
   endOrphanedSessions,
   initializeWalletConnect,
+  onSiteNeedsNewKeys,
   onSiteTransactionSettled,
   openWalletConnectLinks,
   watchWalletConnectLinks,
@@ -748,6 +750,21 @@ describe("WalletConnect request resolution", () => {
 
   // A chi-less send-call is simulated before the user is asked; one that
   // fails is answered with the failure and never queued for approval.
+  it("answers for an account that needs new keys with the reason, and tells the app once per request", async () => {
+    const reason = "This account needs new keys before it can send.", told = jest.fn();
+    mockController.reasonForNewKeys!.mockImplementationOnce(async () => reason);
+    mockRespondSessionRequest.mockClear();
+    const stop = onSiteNeedsNewKeys(told);
+    await expect(queueSendCall()).rejects.toThrow("request was not queued");
+    stop();
+    expect(mockRespondSessionRequest).toHaveBeenCalledWith({ topic: "topic", response: expect.objectContaining({ error: expect.stringContaining(reason) }) });
+    expect(told.mock.calls).toEqual([[reason]]);
+    mockController.reasonForNewKeys!.mockImplementationOnce(async () => reason);
+    await expect(queueSendCall()).rejects.toThrow("request was not queued");
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(await queueSendCall()).toBeGreaterThan(0);
+  });
+
   it("answers a send-call whose simulation fails with the failure, without asking", async () => {
     mockEstimateChi.mockImplementation(async () => {
       throw new SimulationFailedError({ estimated: 130, supply: 132 }, "AssertionError('Not enough coins to send.')");

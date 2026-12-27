@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import { View } from "react-native";
 import type { AccountOperation, TransactionSubmission } from "@xian-tech/client";
 import { Banner, type Tone } from "../../components/Banner";
 import { Button } from "../../components/Button";
@@ -7,11 +6,11 @@ import { Disclosure } from "../../components/Disclosure";
 import { CODE_INPUT, Input } from "../../components/Input";
 import { Group, Row } from "../../components/Row";
 import { Screen } from "../../components/Screen";
+import { Step } from "../../components/Step";
 import { Txt } from "../../components/Txt";
 import { pickWalletBackup } from "../../lib/pick-wallet-backup";
 import { saveFile } from "../../lib/private-files";
 import { useWallet, type WalletContextValue } from "../../lib/wallet-context";
-import { themed } from "../../theme";
 
 type Action = Parameters<NonNullable<WalletContextValue["controller"]>["accountSecurity"]>[0]["action"];
 type ActionResult = string | ({
@@ -41,19 +40,6 @@ function resultText(action: Action, result: Exclude<ActionResult, string>): { to
     return { tone: "danger", text: `Submission rejected: ${result.message ?? "Check the account or archive the failed attempt."}` };
   }
   return { tone: "warning", text: "Submitted. Check the confirmed account before you use the new keys, and keep the old and the new backup until then." };
-}
-
-function Step({ number, title, children }: { number: number; title: string; children: React.ReactNode }) {
-  const styles = useStyles();
-  return (
-    <View style={styles.step}>
-      <View style={styles.number}><Txt kind="label" tone="bg">{number}</Txt></View>
-      <View style={styles.body}>
-        <Txt kind="heading">{title}</Txt>
-        {children}
-      </View>
-    </View>
-  );
 }
 
 /**
@@ -183,9 +169,3 @@ export function HybridKeysScreen() {
     </Screen>
   );
 }
-
-const useStyles = themed((colors) => ({
-  step: { flexDirection: "row", gap: 14 },
-  number: { width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: colors.ink },
-  body: { flex: 1, minWidth: 0, gap: 13, paddingTop: 2, paddingBottom: 14 }
-}));

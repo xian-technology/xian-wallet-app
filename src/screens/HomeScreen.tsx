@@ -1,5 +1,6 @@
 import React from "react";
 import { Pressable, View } from "react-native";
+import { upgradeNotice } from "@xian-tech/client";
 import { AddressChip } from "../components/Address";
 import { Amount } from "../components/Amount";
 import { Empty } from "../components/Banner";
@@ -71,7 +72,7 @@ function ActionTile({ icon, label, showLabel, onPress, blocked }: ActionTileProp
 }
 
 export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
-  const { state, prefs, networkStatus, accountProfile, checkNetwork, refresh, refreshBalances, showToast } = useWallet();
+  const { state, prefs, networkStatus, accountProfile, upgrade, checkNetwork, refresh, refreshBalances, showToast } = useWallet();
   const colors = useColors();
   const styles = useStyles();
   const dex = useDexAvailability();
@@ -116,6 +117,7 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
     </View>
   );
   const notice = NETWORK_NOTICES[networkStatus];
+  const oldAccount = upgrade && upgradeNotice(upgrade);
   const actionsAtBottom = prefs.quickActionsPosition === "bottom";
 
   return (
@@ -151,6 +153,18 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
             lead={<RowIcon name="alert-triangle" tone="warning" background="bg" />}
             leads="in"
             onPress={() => navigation.navigate("Networks")}
+          />
+        </Group>
+      )}
+
+      {oldAccount && (
+        <Group tone="sealSoft">
+          <Row
+            title={oldAccount.title}
+            note={oldAccount.note}
+            lead={<RowIcon name="shield" tone="sealText" background="bg" />}
+            leads="in"
+            onPress={() => navigation.navigate("Protect")}
           />
         </Group>
       )}

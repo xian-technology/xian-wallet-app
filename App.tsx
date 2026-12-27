@@ -38,6 +38,8 @@ import { BackupScreen } from "./src/screens/settings/BackupScreen";
 import { ContactsScreen } from "./src/screens/settings/ContactsScreen";
 import { CurrencyScreen } from "./src/screens/settings/CurrencyScreen";
 import { NamesScreen } from "./src/screens/names/NamesScreen";
+import { needsNewKeys } from "./src/components/NeedsNewKeys";
+import { ProtectScreen } from "./src/screens/ProtectScreen";
 import { HybridKeysScreen } from "./src/screens/settings/HybridKeysScreen";
 import { NetworkFormScreen, NetworksScreen } from "./src/screens/settings/NetworksScreen";
 import { RemoveWalletScreen } from "./src/screens/settings/RemoveWalletScreen";
@@ -49,6 +51,11 @@ import { fontAssets } from "./src/theme/typography";
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<HomeTabParamList>();
+
+const SendPage = needsNewKeys(SendScreen);
+const SwapPage = needsNewKeys(TradeScreen);
+const ContractCallPage = needsNewKeys(AdvancedTxScreen);
+const NamesPage = needsNewKeys(NamesScreen);
 
 const tabIcon = (name: IconName) => ({ color }: { color: string }) => <Icon name={name} size={21} color={color} />;
 
@@ -131,14 +138,15 @@ function AppNavigator() {
     >
       <Stack.Screen name="Main" component={HomeTabs} options={{ title: "Wallet", headerShown: false }} />
       <Stack.Screen name="PrivatePayments" component={PrivatePaymentsScreen} options={{ title: "Private XIAN" }} />
-      <Stack.Screen name="Send" component={SendScreen} />
-      <Stack.Screen name="Trade" component={TradeScreen} options={{ title: "Swap" }} />
+      <Stack.Screen name="Send" component={SendPage} />
+      <Stack.Screen name="Trade" component={SwapPage} options={{ title: "Swap" }} />
       <Stack.Screen name="Receive" component={ReceiveScreen} />
+      <Stack.Screen name="Protect" component={ProtectScreen} options={{ title: "Protect your account" }} />
       <Stack.Screen name="TokenDetail" component={TokenDetailScreen} options={{ title: "Asset" }} />
       <Stack.Screen name="ManageAssets" component={ManageAssetsScreen} options={{ title: "Manage assets" }} />
-      <Stack.Screen name="AdvancedTx" component={AdvancedTxScreen} options={{ title: "Contract call" }} />
+      <Stack.Screen name="AdvancedTx" component={ContractCallPage} options={{ title: "Contract call" }} />
       <Stack.Screen name="Accounts" component={AccountsScreen} />
-      <Stack.Screen name="Names" component={NamesScreen} />
+      <Stack.Screen name="Names" component={NamesPage} />
       <Stack.Screen name="Contacts" component={ContactsScreen} />
       <Stack.Screen name="RecoveryPhrase" component={RecoveryPhraseScreen} options={{ title: "Recovery phrase" }} />
       <Stack.Screen name="PrivateKey" component={PrivateKeyScreen} options={{ title: "Private key" }} />

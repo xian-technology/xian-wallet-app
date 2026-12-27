@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { useNavigation } from "@react-navigation/native";
 import { parseXianDappAction, type XianDappPolicyArgumentScope } from "@xian-tech/provider";
 
 import { AppDialog, type AppDialogProps } from "./AppDialog";
@@ -16,6 +17,7 @@ import type { WalletConnectVerification } from "../lib/walletconnect-policy";
 import {
   approveWalletConnectProposal,
   approveWalletConnectRequest,
+  onSiteNeedsNewKeys,
   onSiteTransactionSettled,
   openWalletConnectLinks,
   rejectWalletConnectProposal,
@@ -282,6 +284,12 @@ export function AppRequests() {
     void refreshBalances();
     notifyActivityChanged();
   }), [refreshBalances, notifyActivityChanged]);
+
+  const navigation = useNavigation();
+  useEffect(() => onSiteNeedsNewKeys((reason) => {
+    showToast(reason, "warning");
+    navigation.navigate("Protect");
+  }), [showToast, navigation]);
 
   useEffect(
     () => openWalletConnectLinks((error) => showToast(error instanceof Error ? error.message : String(error), "danger")),

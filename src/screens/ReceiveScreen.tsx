@@ -45,7 +45,7 @@ function useReceiveAddress() {
 }
 
 export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
-  const { state, accountProfile, showToast, controller } = useWallet();
+  const { state, accountProfile, showToast, controller, upgrade } = useWallet();
   const colors = useColors();
   const styles = useStyles();
   const { address, confirmed, error } = useReceiveAddress();
@@ -101,7 +101,9 @@ export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
               <Empty icon="lock" title="Address unavailable">
                 {state.unlocked ? error!.message : "Unlock your wallet to see your address."}
               </Empty>
-              {state.unlocked && <Button title="Open hybrid account keys" variant="secondary" onPress={() => navigation.navigate("HybridKeys")} />}
+              {state.unlocked && upgrade?.state !== "closed" && (upgrade?.state === "elsewhere"
+                ? <Button title="Open a backup file" variant="secondary" onPress={() => navigation.navigate("Backup")} />
+                : <Button title="Open hybrid account keys" variant="secondary" onPress={() => navigation.navigate("HybridKeys")} />)}
             </>
           )}
         </View>

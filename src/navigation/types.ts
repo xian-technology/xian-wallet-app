@@ -19,6 +19,8 @@ export type RootStackParamList = {
   Trade: undefined;
   PrivatePayments: { section: PrivateSection } | undefined;
   Receive: undefined;
+  /** New keys for an account from the old network. */
+  Protect: undefined;
   TokenDetail: { contract: string };
   ManageAssets: undefined;
   Accounts: undefined;

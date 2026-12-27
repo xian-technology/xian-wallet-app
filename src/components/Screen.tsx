@@ -62,12 +62,13 @@ export function Screen({ children, footer, onRefresh, scrollEnabled, scrollRef }
 }
 
 /** Nothing to do but wait: the seal breathes until the work is done. */
-export function Working({ label }: { label?: string }) {
+export function Working({ label, note }: { label?: string; note?: string }) {
   const styles = useStyles();
   return (
     <View style={styles.working} accessibilityLiveRegion="polite">
       <Pulse><Seal size={68} /></Pulse>
       {label && <Txt kind="title">{label}</Txt>}
+      {note && <Txt tone="muted" center>{note}</Txt>}
     </View>
   );
 }
@@ -76,5 +77,5 @@ const useStyles = themed((colors) => ({
   screen: { flex: 1, backgroundColor: colors.bg },
   content: { flexGrow: 1, gap: 18, padding: GUTTER },
   footer: { gap: 10, paddingTop: 12, paddingHorizontal: GUTTER, backgroundColor: colors.bg },
-  working: { flex: 1, alignItems: "center", justifyContent: "center", gap: 20, backgroundColor: colors.bg }
+  working: { flex: 1, alignItems: "center", justifyContent: "center", gap: 20, padding: GUTTER, backgroundColor: colors.bg }
 }));

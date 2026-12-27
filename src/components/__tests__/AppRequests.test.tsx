@@ -14,6 +14,12 @@ const mockRefreshBalances = jest.fn(async () => undefined) as jest.Mock;
 const mockNotifyActivityChanged = jest.fn() as jest.Mock;
 const mockOnSettled = jest.fn() as jest.Mock;
 let mockSubscriber: () => void;
+const mockNavigate = jest.fn();
+let mockNeedsNewKeys: (reason: string) => void;
+jest.mock("@react-navigation/native", () => {
+  const navigation = { navigate: (page: string) => mockNavigate(page) };
+  return { ...jest.requireActual<object>("@react-navigation/native"), useNavigation: () => navigation };
+});
 
 jest.mock("../../lib/wallet-context", () => ({
   useWallet: () => ({
@@ -34,6 +40,7 @@ jest.mock("../../lib/walletconnect", () => ({
   initializeWalletConnect: jest.fn(async () => undefined),
   rejectWalletConnectProposal: (id: number) => mockRejectProposal(id),
   rejectWalletConnectRequest: (id: number) => mockRejectRequest(id),
+  onSiteNeedsNewKeys: (listener: (reason: string) => void) => { mockNeedsNewKeys = listener; return () => undefined; },
   onSiteTransactionSettled: (listener: () => void) => mockOnSettled(listener),
   openWalletConnectLinks: (onError: (error: unknown) => void) => mockOpenLinks(onError),
   subscribeWalletConnect: (listener: () => void) => { mockSubscriber = listener; return () => undefined; },
@@ -72,6 +79,13 @@ describe("AppRequests", () => {
     for (const answer of [mockApproveProposal, mockApproveWalletConnectRequest, mockRejectProposal, mockRejectRequest]) {
       answer.mockImplementation(async () => undefined);
     }
+  });
+
+  it("leads to the one step when a site asked an account that needs new keys", async () => {
+    await renderQuestion();
+    await act(async () => mockNeedsNewKeys("This account needs new keys."));
+    expect(mockShowToast).toHaveBeenCalledWith("This account needs new keys.", "warning");
+    expect(mockNavigate).toHaveBeenCalledWith("Protect");
   });
 
   it("requires an in-app confirmation before broad auto-approval", async () => {

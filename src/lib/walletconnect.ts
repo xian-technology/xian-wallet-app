@@ -39,7 +39,7 @@ import {
   type StoredWalletState,
 } from "./storage";
 import { parseWatchedAsset } from "./watched-asset";
-import { loadUnlockedWalletMaterial } from "./wallet-controller";
+import { loadUnlockedWalletMaterial, reasonForNewKeys } from "./wallet-controller";
 import { ChainMismatchError, XianRpcClient } from "./rpc-client";
 import { rpcClientForState } from "./network-client";
 import {
@@ -353,6 +353,15 @@ export function onSiteTransactionSettled(listener: () => void): () => void {
   return () => {
     settledListeners.delete(listener);
   };
+}
+
+/** What an account from the old network can do only with its new keys. */
+const NEW_KEY_METHODS = new Set(["xian_signMessage", "xian_prepareTransaction", "xian_signTransaction", "xian_sendTransaction", "xian_sendCall"]);
+const askedForNewKeys = new Set<(reason: string) => void>();
+/** Told when a site heard that the account needs new keys first. */
+export function onSiteNeedsNewKeys(listener: (reason: string) => void): () => void {
+  askedForNewKeys.add(listener);
+  return () => { askedForNewKeys.delete(listener); };
 }
 
 function requireIntentChain(intent: XianTransactionIntent, chainId: string): void {
@@ -866,6 +875,11 @@ function attachListeners(client: WalletKitClient): void {
           // The native coin is in every wallet, and no site may rename it.
           await respondWithResult(client, pending, true);
           return;
+        }
+        const reason = NEW_KEY_METHODS.has(pending.request.method) ? await reasonForNewKeys() : null;
+        if (reason) {
+          askedForNewKeys.forEach((listener) => listener(reason));
+          throw new Error(reason);
         }
       } catch (error) {
         await respondWithError(client, pending, error);

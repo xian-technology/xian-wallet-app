@@ -20,7 +20,7 @@ import {
   saveContacts,
   updateWalletState,
 } from "./storage";
-import { createWalletController, extendUnlockedSession, loadUnlockedWalletMaterial } from "./wallet-controller";
+import { createWalletController, extendUnlockedSession, loadUnlockedWalletMaterial, type WalletUpgrade } from "./wallet-controller";
 import { XianRpcClient } from "./rpc-client";
 import { DEFAULT_PREFERENCES, loadPreferences, savePreferences, type AutoLockMinutes, type Preferences } from "./preferences";
 import { applyTheme } from "../theme";
@@ -40,6 +40,7 @@ import { toastTime } from "./toast-time";
 import type { ReceivedAmount } from "./transfer-feed";
 import { useAccountProfile } from "./use-account-profile";
 import { useLiveBalances } from "./use-live-balances";
+import { useUpgrade } from "./use-upgrade";
 import { useNetworkStatus, type NetworkStatus } from "./use-network-status";
 
 export type { StoredWalletState, Contact };
@@ -109,6 +110,9 @@ export interface WalletContextValue {
   checkNetwork: () => Promise<NetworkStatus>;
   /** The account in use, by its name on the network. */
   accountProfile: NamedAccount | null;
+  /** Where an account from the old network stands on its way to new keys; null until the network answered. */
+  upgrade: WalletUpgrade | null;
+  checkUpgrade: () => Promise<WalletUpgrade | null>;
   refresh: () => Promise<void>;
   refreshBalances: () => Promise<void>;
   setContacts: (contacts: Contact[]) => Promise<void>;
@@ -320,6 +324,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const { networkStatus, checkNetwork } = useNetworkStatus(rpcRef.current, open);
   const accountProfile = useAccountProfile(rpcRef.current, state.publicKey, state.activeNetworkId, open, state.assetBalances);
 
+  const { upgrade, checkUpgrade } = useUpgrade({
+    controller, account: balanceOwner(state), address: state.publicKey, watching: open && networkStatus === "ready", refresh
+  });
+
   const announceReceived = useCallback((received: ReceivedAmount[]) => {
     const amounts = received.map(({ contract, amount }) => {
       const asset = state.watchedAssets.find((entry) => entry.contract === contract);
@@ -348,6 +356,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         networkStatus,
         checkNetwork,
         accountProfile,
+        upgrade,
+        checkUpgrade,
         refresh,
         refreshBalances,
         setContacts: setContactsFn,

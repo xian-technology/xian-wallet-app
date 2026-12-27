@@ -9,6 +9,7 @@ import {
 } from "@xian-tech/client/matrict-product";
 import {
   loadUnlockedWalletMaterial,
+  reasonForNewKeys,
   privateSessionGeneration,
 } from "./wallet-controller";
 import { activityNetworkKey, makeLocalActivityTx, saveLocalActivityTx } from "./local-activity";
@@ -163,6 +164,11 @@ export function createPrivatePayments(
       active = false;
       ++screenGeneration;
     },
-    run: product.run.bind(product),
+    async run(command: Parameters<typeof product.run>[0]) {
+      // What starts here ends with a signature, which an account from the old network can't give yet.
+      const reason = command.action === "prepare" ? await reasonForNewKeys() : null;
+      if (reason) throw new Error(reason);
+      return product.run(command);
+    },
   };
 }
