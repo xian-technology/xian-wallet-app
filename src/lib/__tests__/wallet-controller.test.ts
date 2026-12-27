@@ -118,6 +118,7 @@ jest.mock("../crypto-polyfill", () => ({
 }));
 
 jest.mock("@xian-tech/client", () => ({
+  ...jest.requireActual<typeof import("@xian-tech/client")>("@xian-tech/client"),
   Ed25519Signer: class {
     address: string;
 
@@ -131,7 +132,6 @@ jest.mock("@xian-tech/client", () => ({
   },
   encodeRuntime: (v: unknown) => JSON.stringify(v),
   decodeRuntime: (v: string) => JSON.parse(v),
-  isValidEd25519Key: (value: string) => /^[0-9a-f]{64}$/.test(value),
 }));
 
 import { DEFAULT_PREFERENCES, savePreferences, type AutoLockMinutes } from "../preferences";

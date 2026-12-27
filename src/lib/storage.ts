@@ -1,4 +1,5 @@
 import type {StoredPrivateProfile} from "@xian-tech/client/matrict-product";
+import type { StoredWalletAccount } from "@xian-tech/client";
 import { NewerWalletDataError } from "./newer-wallet";
 import { OperationQueue } from "./operation-queue";
 /**
@@ -76,12 +77,9 @@ export interface StoredWalletState {
   walletEncryption: StoredWalletEncryption;
   seedSource: "privateKey" | "mnemonic";
   mnemonicWordCount?: number;
-  accounts?: Array<{
-    index: number;
-    publicKey: string;
-    encryptedPrivateKey: string;
-    name: string;
-  }>;
+  accounts?: StoredWalletAccount[];
+  /** The networks on which the old accounts of the phrase were looked for. */
+  searchedChainIds?: string[];
   activeAccountIndex?: number;
   rpcUrl: string;
   dashboardUrl?: string;
