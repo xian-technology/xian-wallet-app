@@ -75,7 +75,15 @@ function HomeTabs() {
         tabBarActiveTintColor: colors.ink,
         tabBarInactiveTintColor: colors.muted
       }}
-      screenListeners={{ tabPress: () => lightTap() }}
+      screenListeners={({ navigation, route }) => ({
+        tabPress: (event) => {
+          lightTap();
+          // The default also drops the page above the tabs. While iOS still slides that page away, its empty view would
+          // stay and take all touches (react-native-screens #4361, fixed in 4.27). So only the tab changes here.
+          event.preventDefault();
+          navigation.jumpTo(route.name);
+        }
+      })}
     >
       <Tab.Screen
         name="Home"

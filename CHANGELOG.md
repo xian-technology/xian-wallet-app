@@ -39,6 +39,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- On an iPhone, the buttons of all pages no longer go dead when you go back and press
+  a tab while the page still slides away.
 - After a transaction got lost on its way, you can send again after ten minutes
   without closing the app. The wallet also remembers it when the app was closed,
   so another transaction does not silently take its place.

@@ -1,6 +1,6 @@
 import React from "react";
 import { Text } from "react-native";
-import { render } from "@testing-library/react-native";
+import { fireEvent, render } from "@testing-library/react-native";
 import { expect, it, jest } from "@jest/globals";
 
 const mockWatch = jest.fn(() => () => undefined);
@@ -25,7 +25,11 @@ jest.mock("../../components/NetworkBadge", () => ({ NetworkBadge: () => null }))
 function mockScreen(name: string) {
   return () => <Text>{name}</Text>;
 }
-jest.mock("../../screens/HomeScreen", () => ({ HomeScreen: mockScreen("home page") }));
+function mockScreenLeadingTo(page: string, name: string) {
+  return ({ navigation }: { navigation: { navigate(page: string): void } }) => <Text onPress={() => navigation.navigate(page)}>{name}</Text>;
+}
+jest.mock("../../screens/HomeScreen", () => ({ HomeScreen: mockScreenLeadingTo("Contacts", "home page") }));
+jest.mock("../../screens/settings/ContactsScreen", () => ({ ContactsScreen: mockScreen("contacts page") }));
 jest.mock("../../screens/ActivityScreen", () => ({ ActivityScreen: mockScreen("activity page") }));
 jest.mock("../../screens/AppsScreen", () => ({ AppsScreen: mockScreen("apps page") }));
 jest.mock("../../components/AppRequests", () => ({ AppRequests: mockScreen("app requests") }));
@@ -52,4 +56,17 @@ it("notices a link from an app while the wallet is locked", async () => {
   expect(app.getByText("lock page")).toBeTruthy();
   expect(app.queryByText("app requests")).toBeNull();
   expect(mockWatch).toHaveBeenCalledTimes(1);
+});
+
+it("leaves a page above the tabs alone when a tab is pressed", async () => {
+  mockUnlocked = true;
+  const app = await render(<App />);
+  await fireEvent.press(app.getByText("home page"));
+  expect(app.getByText("contacts page")).toBeTruthy();
+
+  // While the page slides away on iOS, the tabs can be pressed but the page is still in the state. Taken out
+  // now, its empty view would stay over all tabs and take every touch.
+  await fireEvent.press(app.getByLabelText(/Activity/, { includeHiddenElements: true }));
+  expect(app.getByText("activity page", { includeHiddenElements: true })).toBeTruthy();
+  expect(app.getByText("contacts page")).toBeTruthy();
 });
