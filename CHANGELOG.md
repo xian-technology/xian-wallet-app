@@ -32,6 +32,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 - A WalletConnect request the site has given up on is no longer carried out, by
   you or by an auto-approval rule. The site asks again, so you could have paid
   twice.
+- A site can no longer rename XIAN in your token list, or fill the wallet with a
+  token whose name or icon is too large to store.
 - **Approve** and **Connect** wait half a second, so a site cannot bring its
   question up right under a tap that was meant for something else.
 - When an earlier transaction got lost, the app says what to do.

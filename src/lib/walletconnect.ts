@@ -26,7 +26,6 @@ import {
   type XianProviderRequest,
   type XianTransactionIntent,
   type XianUnsignedTransaction,
-  type XianWatchAssetRequest,
 } from "@xian-tech/provider";
 
 import {
@@ -38,6 +37,7 @@ import {
   upsertTrustedDappPolicy,
   type StoredWalletState,
 } from "./storage";
+import { parseWatchedAsset } from "./watched-asset";
 import { loadUnlockedWalletMaterial } from "./wallet-controller";
 import { ChainMismatchError, XianRpcClient } from "./rpc-client";
 import { rpcClientForState } from "./network-client";
@@ -247,30 +247,6 @@ function jsonSafe(value: unknown): unknown {
     );
   }
   return value;
-}
-
-function normalizeWatchAsset(
-  value: unknown
-): XianWatchAssetRequest["options"] {
-  const root = isRecord(value) ? value : {};
-  const options = isRecord(root.options) ? root.options : root;
-  const contract = options.contract;
-  if (typeof contract !== "string" || !contract.trim()) {
-    throw new TypeError("xian_watchAsset requires a token contract");
-  }
-  return {
-    contract: contract.trim(),
-    name: typeof options.name === "string" ? options.name.trim() || undefined : undefined,
-    symbol:
-      typeof options.symbol === "string" ? options.symbol.trim() || undefined : undefined,
-    icon: typeof options.icon === "string" ? options.icon.trim() || undefined : undefined,
-    decimals:
-      typeof options.decimals === "number" &&
-      Number.isInteger(options.decimals) &&
-      options.decimals >= 0
-        ? options.decimals
-        : undefined,
-  };
 }
 
 function txPayload(tx: XianUnsignedTransaction): XianUnsignedTransaction["payload"] {
@@ -520,7 +496,7 @@ async function executeXianRequest(
     }
 
     case "xian_watchAsset": {
-      const asset = normalizeWatchAsset(firstParamObject(request.params));
+      const asset = parseWatchedAsset(firstParamObject(request.params));
       await updateWalletState((current) => ({
         ...current,
         watchedAssets: [
@@ -877,6 +853,14 @@ function attachListeners(client: WalletKitClient): void {
       }
       try {
         authorizePendingRequest(client, pending);
+        if (
+          pending.request.method === "xian_watchAsset" &&
+          parseWatchedAsset(firstParamObject(pending.request.params)).contract === "currency"
+        ) {
+          // The native coin is in every wallet, and no site may rename it.
+          await respondWithResult(client, pending, true);
+          return;
+        }
       } catch (error) {
         await respondWithError(client, pending, error);
         emitChange();

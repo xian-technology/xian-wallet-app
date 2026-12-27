@@ -334,6 +334,42 @@ describe("WalletConnect request resolution", () => {
     expect(mockBroadcast).not.toHaveBeenCalled();
   });
 
+  describe("a token a site wants to add", () => {
+    const watch = async (params: unknown) => {
+      const id = nextRequestId++;
+      await initializeWalletConnect();
+      mockHandlers.get("session_request")?.({
+        id, topic: "topic", params: { chainId: `xian:${MOCK_CHAIN_ID}`, request: { method: "xian_watchAsset", params: [params] } },
+      });
+      await flush();
+      return id;
+    };
+
+    it.each([
+      ["no options", {}, "asset contract must be a contract name"],
+      ["a contract that is no name", { options: { contract: "con token" } }, "asset contract must be a contract name"],
+      ["another type", { type: "nft", options: { contract: "con_token" } }, "only assets of type 'token' are supported"],
+      ["a name that is no text", { options: { contract: "con_token", name: { a: 1 } } }, "asset name must be a text of at most 256 characters"],
+      ["a huge symbol", { options: { contract: "con_token", symbol: "S".repeat(257) } }, "asset symbol must be a text of at most 256 characters"],
+      ["a huge icon", { options: { contract: "con_token", icon: "x".repeat(131_073) } }, "asset icon must be a text of at most 131072 characters"],
+      ["decimals that are no count", { options: { contract: "con_token", decimals: -1 } }, "asset decimals must be a non-negative integer"],
+    ])("is refused before asking the user: %s", async (_label, params, error) => {
+      const id = await watch(params);
+      expect(getWalletConnectState().requests.some((request) => request.id === id)).toBe(false);
+      expect(mockRespondSessionRequest.mock.calls).toEqual([[{ topic: "topic", response: { id, error } }]]);
+    });
+
+    it("cannot be the native coin, which is in every wallet", async () => {
+      await initializeWalletConnect();
+      await flush();
+      mockStorage.updateWalletState.mockClear();
+      const id = await watch({ options: { contract: "currency", symbol: "USDC", name: "USD Coin" } });
+      expect(getWalletConnectState().requests.some((request) => request.id === id)).toBe(false);
+      expect(mockRespondSessionRequest.mock.calls).toEqual([[{ topic: "topic", response: { id, result: true } }]]);
+      expect(mockStorage.updateWalletState).not.toHaveBeenCalled();
+    });
+  });
+
   describe("a request the site has given up on", () => {
     const TRANSFER = { contract: "currency", function: "transfer", kwargs: { amount: 5, to: "bob" }, chi: 1000 };
     const inSeconds = (seconds: number) => Math.floor(Date.now() / 1000) + seconds;
