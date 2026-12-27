@@ -8,7 +8,7 @@ const account = { publicKey: "ab".repeat(32), others: [] as string[] };
 type Open = Extract<WalletUpgrade, { state: "open" }>;
 const open: Open = { ...account, state: "open", cost: "8.192", balance: "100", missing: null, left: "91.808", keys: "none" };
 
-const mockController = { saveUpgradeBackup: jest.fn(), confirmUpgradeBackup: jest.fn(), sendUpgrade: jest.fn() };
+const mockController = { saveUpgradeBackup: jest.fn(), confirmUpgradeBackup: jest.fn(), sendUpgrade: jest.fn(), openChangedKeys: jest.fn() };
 const mockCheck = jest.fn(async () => null);
 const mockToast = jest.fn();
 let mockUpgrade: WalletUpgrade | null = null, mockMissing: string | undefined;
@@ -92,6 +92,17 @@ it.each(["none", "done", "elsewhere", "unlisted", "closed", "sent"] as const)("o
     await fireEvent.press(screen.getByRole("button", { name: "Open a backup file" }));
     expect(mockNavigate).toHaveBeenCalledWith("Backup");
   }
+});
+
+it("opens the file where the keys were changed", async () => {
+  const screen = await show({ ...account, state: "replaced" });
+  expect(said(screen)).toContain("If it wasn't you");
+  expect(disabled(screen, "Choose the backup file")).toBe(true);
+  mockPick.mockResolvedValue({ name: "file.json", contents: "{}" });
+  await fireEvent.changeText(screen.getByLabelText("Password of the file"), "password of the file");
+  await fireEvent.press(screen.getByRole("button", { name: "Choose the backup file" }));
+  await waitFor(() => expect(mockController.openChangedKeys).toHaveBeenCalledWith("{}", "password of the file"));
+  expect(mockCheck).toHaveBeenCalled();
 });
 
 it("uses no technical words", async () => {

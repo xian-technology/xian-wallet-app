@@ -41,6 +41,7 @@ import { NamesScreen } from "./src/screens/names/NamesScreen";
 import { StakingScreen } from "./src/screens/staking/StakingScreen";
 import { needsReadyAccount } from "./src/components/NeedsReadyAccount";
 import { ProtectScreen } from "./src/screens/ProtectScreen";
+import { ChangeKeysScreen } from "./src/screens/settings/ChangeKeysScreen";
 import { HybridKeysScreen } from "./src/screens/settings/HybridKeysScreen";
 import { NetworkFormScreen, NetworksScreen } from "./src/screens/settings/NetworksScreen";
 import { RemoveWalletScreen } from "./src/screens/settings/RemoveWalletScreen";
@@ -162,6 +163,7 @@ function AppNavigator() {
       <Stack.Screen name="RecoveryPhrase" component={RecoveryPhraseScreen} options={{ title: "Recovery phrase" }} />
       <Stack.Screen name="PrivateKey" component={PrivateKeyScreen} options={{ title: "Private key" }} />
       <Stack.Screen name="Backup" component={BackupScreen} options={{ title: "Encrypted backup" }} />
+      <Stack.Screen name="ChangeKeys" component={ChangeKeysScreen} options={{ title: "Change keys" }} />
       <Stack.Screen name="HybridKeys" component={HybridKeysScreen} options={{ title: "Hybrid account keys" }} />
       <Stack.Screen name="Networks" component={NetworksScreen} />
       <Stack.Screen

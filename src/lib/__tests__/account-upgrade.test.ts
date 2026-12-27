@@ -75,7 +75,7 @@ class Network {
         case "_accounts.policy": return this.policy;
         case "_accounts.legacy": return this.listed.has(key) ? true : null;
         case "_accounts.records": return this.records.get(key) ?? null;
-        case "currency.balances": return this.listed.has(key) || key === ADDRESS ? { __fixed__: "100" } : null;
+        case "currency.balances": return this.listed.has(key) || key === ADDRESS || this.records.has(key) ? { __fixed__: "100" } : null;
         case "chi_cost.S": return 500;
         default: return null;
       }
@@ -406,4 +406,73 @@ describe("a new account on the phone", () => {
     await expect(mobileAccountVault(material, new XianClient({ rpcUrl: material.state.rpcUrl })).assertLegacyMessageSigning(NEW(0)))
       .rejects.toThrow("This account can't sign messages for sites yet. Sending works.");
   }, 30_000);
+});
+
+describe("other keys for an account of the twelve words on the phone", () => {
+  const first = XianAccount.fromPhrase(PHRASE, 0), ME = first.address, SECOND = XianAccount.fromPhrase(PHRASE, 1).address;
+  const used = () => new Map<string, unknown>([[ME, first.record]]);
+  async function phraseWallet(records = used()): Promise<Network> {
+    const network = await imported({ mnemonic: PHRASE });
+    network.records = records;
+    return network;
+  }
+  async function saveFile(): Promise<string> {
+    const file = await app().saveKeyChangeBackup(FILE_PASSWORD);
+    expect(await app().confirmKeyChange(file, FILE_PASSWORD)).toMatchObject({ state: "open", keys: "saved" });
+    return file;
+  }
+  const slots = () => ({ address: mockDevice.state!.publicKey, active: mockDevice.state!.activeAccountIndex, accounts: shownAccounts(mockDevice.state! as never).map(({ index, name, publicKey }) => [index, name, publicKey]) });
+
+  it("replaces them without an old file, pays once for a lost answer, and brings the account back from words and file", async () => {
+    const network = await phraseWallet();
+    const before = slots();
+    expect(before.address).toBe(ME);
+    expect(await app().getKeyChange()).toEqual({ publicKey: ME, state: "open", cost: "8.192", balance: "100", missing: null, left: "91.808", keys: "none" });
+    await expect(app().sendKeyChange("8.192")).rejects.toMatchObject({ code: "backup_missing" });
+    await expect(app().saveKeyChangeBackup("short")).rejects.toThrow("Use at least 12 characters for the password.");
+    expect(await app().getKeyChange()).toMatchObject({ keys: "none" });
+    const file = await saveFile();
+    await expect(app().sendKeyChange("8")).rejects.toMatchObject({ code: "price_changed" });
+    network.answer = () => { throw new Error("connection lost"); };
+    expect(await app().sendKeyChange("8.192")).toEqual({ publicKey: ME, state: "sent" });
+    network.answer = () => ({ submitted: true, admission: "accepted", finalized: false });
+    await expect(pay()).rejects.toThrow(/The network is working on it/);
+    expect(await app().getKeyChange()).toMatchObject({ state: "sent" });
+    expect(network.sent).toHaveLength(2);
+    expect(network.sent[1]).toEqual(network.sent[0]);
+    expect(network.sent[0]!.payload).toMatchObject({ sender: ME, function: "rotate" });
+    network.commit();
+    expect(await app().getKeyChange()).toEqual({ publicKey: ME, state: "changed" });
+    const wallet = app();
+    await wallet.lock();
+    await wallet.unlock(PASSWORD);
+    expect(slots()).toEqual(before);
+    expect((await pay()).metadata.tx_format).toBe("xian_account_v2");
+
+    // Another phone with the same words.
+    await phraseWallet(network.records);
+    expect(await app().getUpgrade()).toMatchObject({ publicKey: ME, state: "replaced" });
+    await expect(pay()).rejects.toThrow(/backup file that was saved/);
+    expect(await app().getKeyChange()).toEqual({ publicKey: ME, state: "replaced" });
+    await expect(app().openChangedKeys(file, "not the password")).rejects.toThrow("That password is not right.");
+    expect(await app().openChangedKeys(file, FILE_PASSWORD)).toMatchObject({ publicKey: ME, state: "done" });
+    expect(slots()).toEqual(before);
+    await pay();
+    await app().addAccount();
+    expect(slots().address).toBe(SECOND);
+    expect(await app().getKeyChange()).toEqual({ publicKey: SECOND, state: "unused" });
+    await expect(app().openChangedKeys(file, FILE_PASSWORD)).rejects.toThrow("This file belongs to another account.");
+    await pay();
+  }, 60_000);
+
+  it("tells once why the network refused, and is not for an account of a private key", async () => {
+    const network = await phraseWallet();
+    await saveFile();
+    await app().sendKeyChange("8.192");
+    network.receipts.set(prepareTransaction(network.sent[0]!).txHash, { success: false, message: "out of chi" });
+    expect(await app().getKeyChange()).toMatchObject({ state: "open", keys: "saved", error: expect.stringContaining("out of chi") });
+    expect(await app().getKeyChange()).not.toHaveProperty("error");
+    await imported();
+    expect(await app().getKeyChange()).toEqual({ publicKey: ADDRESS, state: "not_from_phrase" });
+  }, 60_000);
 });

@@ -30,6 +30,7 @@ function mockScreenLeadingTo(page: string, name: string) {
 }
 jest.mock("../../screens/HomeScreen", () => ({ HomeScreen: mockScreenLeadingTo("Contacts", "home page") }));
 jest.mock("../../screens/settings/ContactsScreen", () => ({ ContactsScreen: mockScreen("contacts page") }));
+jest.mock("../../screens/settings/ChangeKeysScreen", () => ({ ChangeKeysScreen: mockScreen("change keys page") }));
 jest.mock("../../screens/ActivityScreen", () => ({ ActivityScreen: mockScreen("activity page") }));
 jest.mock("../../screens/AppsScreen", () => ({ AppsScreen: mockScreen("apps page") }));
 jest.mock("../../components/AppRequests", () => ({ AppRequests: mockScreen("app requests") }));

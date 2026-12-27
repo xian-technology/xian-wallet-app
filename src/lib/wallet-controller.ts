@@ -1,5 +1,5 @@
 import {parsePrivateProfiles} from "@xian-tech/client/matrict-product";
-import { ACCOUNT_TEXT, AccountUpgradeVault, MasterAccountTransitionDraft, UpgradeError, XianAccount, XianClient, accountWith, askNetwork, canonicalAccountJson, decodeRuntime, freePlace, missingAddressText, newAccountOf, nextAccount, oldPhraseKeys, oldPrivateKey, parseAccountVault, parseKnownChains, privateKeyAccount, upgradeNotice, withNetworkFacts, withShownAddress, withUsableAddress, type AccountBackup, type AccountKeyRole, type AccountOperation, type AccountUpgradeStatus, type XianSigner, type XianUnsignedTransaction } from "@xian-tech/client";
+import { ACCOUNT_TEXT, AccountUpgradeVault, MasterAccountTransitionDraft, UpgradeError, XianAccount, XianClient, accountWith, askNetwork, canonicalAccountJson, exportAccountMaster, decodeRuntime, freePlace, missingAddressText, newAccountOf, nextAccount, oldPhraseKeys, oldPrivateKey, parseAccountVault, parseKnownChains, privateKeyAccount, upgradeNotice, withNetworkFacts, withShownAddress, withUsableAddress, type AccountBackup, type AccountKeyRole, type AccountOperation, type AccountUpgradeStatus, type KeyChangeStatus, type StoredWalletAccount, type XianSigner, type XianUnsignedTransaction } from "@xian-tech/client";
 /**
  * Mobile wallet controller — portable business logic.
  * This keeps wallet storage semantics aligned with wallet-core while using
@@ -402,6 +402,10 @@ export type WalletUpgrade = AccountUpgradeStatus & {
   error?: string;
 };
 
+/** The active account on its way to other keys than those of the recovery phrase. */
+export type WalletKeyChange = KeyChangeStatus & { publicKey: string; error?: string };
+type NewKeysStep = (vault: AccountUpgradeVault, sender: string, privateKey: string) => Promise<unknown>;
+
 // Shared across controller instances so a lock invalidates every pending reader.
 let sessionGeneration = 0;
 export const privateSessionGeneration = () => sessionGeneration;
@@ -600,22 +604,34 @@ export function createWalletController() {
     await persistSession();
   }
 
-  /** One step of the active account to its new keys. `tell`: a refusal by the network is part of the answer, not an error. */
-  function runUpgrade(step: (vault: AccountUpgradeVault, sender: string, privateKey: string) => Promise<unknown>, tell = false): Promise<WalletUpgrade> {
+  /** One step of the active account to new keys. `tell`: a refusal by the network is part of the answer, not an error. */
+  function runNewKeys<S extends { state: string }>(
+    step: NewKeysStep, tell: boolean, look: (vault: AccountUpgradeVault, sender: string, accounts: StoredWalletAccount[]) => Promise<S>
+  ): Promise<S & { publicKey: string; error?: string }> {
     return accountOperations.run(async () => {
       const { material, client, chainId } = await openNetwork();
-      const { accounts = [] } = material.state, publicKey = requireAddress(material.state);
+      const publicKey = requireAddress(material.state);
       await chainId();
       const vault = mobileAccountVault(material, client);
       const error = await step(vault, publicKey, material.privateKey).then(() => undefined, (cause: unknown) => {
         if (tell && cause instanceof UpgradeError) return cause.message;
         throw cause;
       });
-      const status = await vault.upgradeStatus(publicKey);
-      const waiting = status.state === "none" ? [] : await vault.waitingAccounts(accounts.map((account) => account.publicKey).filter((key) => key !== publicKey));
-      const others = accounts.filter((account) => waiting.includes(account.publicKey)).map(({ name }) => name);
-      return { publicKey, others, ...status, ...(error && { error }) };
+      const status = await look(vault, publicKey, material.state.accounts ?? []);
+      return { publicKey, ...status, ...(error && status.state === "open" ? { error } : {}) };
     });
+  }
+
+  function runUpgrade(step: NewKeysStep, tell = false): Promise<WalletUpgrade> {
+    return runNewKeys(step, tell, async (vault, sender, accounts) => {
+      const status = await vault.upgradeStatus(sender);
+      const waiting = status.state === "none" ? [] : await vault.waitingAccounts(accounts.map((account) => account.publicKey).filter((key) => key !== sender));
+      return { others: accounts.filter((account) => waiting.includes(account.publicKey)).map(({ name }) => name), ...status };
+    });
+  }
+
+  function runKeyChange(step: NewKeysStep, tell = false): Promise<WalletKeyChange> {
+    return runNewKeys(step, tell, (vault, sender) => vault.keyChangeStatus(sender));
   }
 
   async function exportWallet(password: string): Promise<WalletBackup> {
@@ -700,6 +716,27 @@ export function createWalletController() {
 
     /** Signs with the old key and sends, for the cost that the holder saw. */
     sendUpgrade: (cost: string) => runUpgrade((vault, sender, privateKey) => vault.sendUpgrade(sender, privateKey, cost)),
+
+    /** Whether the active account can get other keys than those of the recovery phrase, and goes on where that stopped. */
+    getKeyChange: () => runKeyChange((vault, sender) => vault.resendUpgrade(sender), true),
+
+    /** The master backup file with the other keys. */
+    async saveKeyChangeBackup(password: string): Promise<string> {
+      const problem = newPasswordProblem(password, password);
+      if (problem) throw new Error(problem);
+      let file = "";
+      await runKeyChange(async (vault, sender) => { file = await exportAccountMaster(await vault.prepareKeyChange(sender), password); });
+      return file;
+    },
+
+    /** The file that the holder opened again. */
+    confirmKeyChange: (file: string, password: string) => runKeyChange((vault, sender) => vault.confirmKeyChange(sender, file, password)),
+
+    /** Signs with the authority of the recovery phrase and sends, for the cost that the holder saw. */
+    sendKeyChange: (cost: string) => runKeyChange((vault, sender) => vault.sendKeyChange(sender, cost)),
+
+    /** Takes the current keys of the active account from the file that was saved when they were changed. */
+    openChangedKeys: (file: string, password: string) => runUpgrade((vault, sender) => vault.openFile(sender, file, password, decryptWalletBackup)),
 
     async accountSecurity(input: { action: "begin" | "export" | "verify" | "submit" | "status" | "retry" | "restore" | "activate" | "archive" | "receive"; operation?: AccountOperation; role?: AccountKeyRole; file?: string; password?: string; sender?: string }): Promise<unknown> {
       // Looking at the receive address waits its turn: pages ask again whenever the node comes or goes.

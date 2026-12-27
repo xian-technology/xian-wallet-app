@@ -109,6 +109,7 @@ export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
       <Group title="Security">
         <BiometricRow />
         <Row title="Auto-lock" icon="clock" value={autoLockLabel(prefs.autoLockMinutes)} leads="in" onPress={() => navigation.navigate("AutoLock")} />
+        {state.seedSource === "mnemonic" && <Row title="Change keys" note="If somebody saw your recovery phrase" icon="key" leads="in" onPress={() => navigation.navigate("ChangeKeys")} />}
         <Row title="Hybrid account keys" icon="lock" leads="in" onPress={() => navigation.navigate("HybridKeys")} />
       </Group>
       <Group title="Network">

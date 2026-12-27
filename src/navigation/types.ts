@@ -31,6 +31,7 @@ export type RootStackParamList = {
   PrivateKey: undefined;
   Backup: undefined;
   HybridKeys: undefined;
+  ChangeKeys: undefined;
   Networks: undefined;
   /** Without an id the form is for a new network. */
   NetworkForm: { id?: string } | undefined;
