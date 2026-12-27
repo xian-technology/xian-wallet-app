@@ -26,6 +26,8 @@ import {
   aesGcmDecrypt
 } from "./crypto-polyfill";
 import {
+  base64ToBytes,
+  bytesToBase64,
   decryptWalletBackup,
   encryptWalletBackupPayload,
   type WalletBackup,
@@ -56,14 +58,6 @@ function bytesToHex(bytes: Uint8Array): string {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function bytesToBase64(bytes: Uint8Array): string {
-  return btoa(String.fromCharCode(...bytes));
-}
-
-function base64ToBytes(value: string): Uint8Array {
-  return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
 }
 
 function normalizeMnemonic(mnemonic: string): string | null {

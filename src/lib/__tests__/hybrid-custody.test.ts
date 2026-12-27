@@ -128,7 +128,7 @@ jest.mock("@xian-tech/client", () => {
   return { ...sdk, parseAccountVault: jest.fn(sdk.parseAccountVault) };
 });
 
-import { XianClient, accountBackupFromMaster, encryptAccountBackup, importAccountMaster, MasterAccountTransitionDraft, parseAccountVault, verifyAccountAuthorization } from "@xian-tech/client";
+import { XianClient, accountBackupFromMaster, createAccountMaster, encryptAccountBackup, importAccountMaster, MasterAccountTransitionDraft, parseAccountVault, verifyAccountAuthorization } from "@xian-tech/client";
 import {
   createWalletController,
   loadUnlockedWalletMaterial,
@@ -159,6 +159,27 @@ describe("mobile hybrid custody with real SDK cryptography", () => {
     await expect(controller.accountSecurity({ action: "submit" })).rejects.toThrow("account operation in progress");
     await status;
   });
+
+  it("holds the keys of many hybrid accounts", async () => {
+    mockStoredState = null;
+    mockStoredSession = null;
+    let record: unknown = null;
+    jest.spyOn(XianClient.prototype, "getChainId").mockResolvedValue("local-test");
+    jest.spyOn(XianClient.prototype, "getState").mockImplementation(async (_, variable) =>
+      variable === "policy" ? { version: 1, enrollment_open: true, transition_chi: 1000 } : record);
+    const controller = createWalletController();
+    await controller.createWallet({ password: "wallet-password", privateKey: VALID_PRIVATE_KEY });
+    const password = "encrypted-master-test", senders: string[] = [];
+    for (let i = 0; i < 17; i++) {
+      const master = createAccountMaster("local-test");
+      record = master.record;
+      senders.push(accountBackupFromMaster(master, "active").sender);
+      await controller.accountSecurity({
+        action: "restore", file: await encryptAccountBackup(accountBackupFromMaster(master, "active"), password), password
+      });
+    }
+    expect(mockStoredState!.accounts!.slice(1).map((account) => account.publicKey)).toEqual(senders);
+  }, 60_000);
 
   it("restores a fresh account, preserves its identity through backup, and signs hybrid transactions", async () => {
     mockStoredState = null;

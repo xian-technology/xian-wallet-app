@@ -29,6 +29,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
   thousand the same way.
 - A transaction you approved for a WalletConnect site can no longer be sent a
   second time after the app was closed before the site had its answer.
+- The wallet can hold the keys of any number of hybrid accounts. With about 17,
+  earlier keys included, it could not save another one.
 - When you decline a request, the site hears it in the same words as from the
   browser wallet. The IDE warned that the transaction may have been sent.
 - A WalletConnect request the site has given up on is no longer carried out, by
