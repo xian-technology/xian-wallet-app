@@ -29,6 +29,7 @@ describe("drawableSvg", () => {
   it("returns the markup of a picture that is complete in itself", () => {
     expect(drawableSvg(svgUrl(DOT))).toBe(DOT);
     expect(drawableSvg(`data:image/svg+xml;base64,${btoa(DOT)}`)).toBe(DOT);
+    for (const plain of [`<?xml version="1.0"?>${DOT}`, DOT.replace("http:", "https:")]) expect(drawableSvg(plain)).toBe(plain);
     expect(drawableSvg(svgUrl("<svg><use href='#a'/><rect fill='url(#b)'/></svg>"))).not.toBeNull();
   });
 
