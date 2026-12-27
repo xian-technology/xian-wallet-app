@@ -46,7 +46,7 @@ jest.mock("../wallet-controller", () => ({
   signWalletTransaction: (...args: unknown[]) => mockSignTx(...args.slice(2))
 }));
 
-import { prepareTransaction } from "@xian-tech/client";
+import { prepareTransaction, TokenNotFoundError } from "@xian-tech/client";
 import { XianRpcClient, chiToSupply } from "../rpc-client";
 import { SimulationFailedError } from "../simulation";
 
@@ -66,24 +66,25 @@ describe("a contract the network does not have", () => {
   const rpc = new XianRpcClient("http://127.0.0.1:26657");
   const nameless = { name: null, symbol: null, logoUrl: null, logoSvg: null };
   beforeEach(() => {
-    mockGetBalance.mockImplementation(async () => null);
     mockGetTokenMetadata.mockImplementation(async () => nameless);
   });
 
   it("has no balance and is no token", async () => {
+    mockGetBalance.mockImplementation(async () => { throw new TokenNotFoundError("'con_nope' has no balance for me"); });
     mockGetContractMethods.mockImplementation(async () => []);
     await expect(rpc.getBalanceResult("me", "con_nope")).resolves.toMatchObject({ balance: null, status: "not_found" });
     await expect(rpc.getTokenMetadata("con_nope")).rejects.toThrow("Module con_nope not found");
   });
 
   it("differs from one that has said nothing about itself", async () => {
+    mockGetBalance.mockImplementation(async () => 0);
     mockGetContractMethods.mockImplementation(async () => [{ name: "transfer", arguments: [] }]);
     await expect(rpc.getBalanceResult("me", "con_plain")).resolves.toEqual({ contract: "con_plain", balance: "0", status: "available" });
     await expect(rpc.getTokenMetadata("con_plain")).resolves.toEqual(nameless);
   });
 
   it("is not what an unreachable network has", async () => {
-    mockGetContractMethods.mockImplementation(async () => { throw new Error("offline"); });
+    mockGetBalance.mockImplementation(async () => { throw new Error("offline"); });
     await expect(rpc.getBalanceResult("me", "con_rose")).resolves.toMatchObject({ balance: null, status: "unknown" });
   });
 });

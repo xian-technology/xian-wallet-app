@@ -296,22 +296,6 @@ export class XianRpcClient {
     try {
       this.assertTransportAllowed();
       const result = await this.client.getBalance(address, { contract });
-      if (isMissingContractError(result)) {
-        return {
-          contract,
-          balance: null,
-          status: "not_found",
-          error: messageFromUnknown(result),
-        };
-      }
-      if (result == null) {
-        await this.assertContractExists(contract);
-        return {
-          contract,
-          balance: "0",
-          status: "available",
-        };
-      }
       return {
         contract,
         balance: fixedValueText(result) ?? String(result),

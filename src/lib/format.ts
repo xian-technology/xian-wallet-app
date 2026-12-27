@@ -53,6 +53,11 @@ export function formatNumber(
 /** How many decimals a balance is written with when its asset does not say. */
 export const DEFAULT_DECIMALS = 8;
 
+/** What there is of a token. A balance that could not be read is unknown, never 0. */
+export function availableText(raw: string | null | undefined, decimals: number): string {
+  return raw == null ? "Balance unknown" : `${formatBalance(raw, decimals)} available`;
+}
+
 /** A balance as written, cut to its decimals and never rounded up; the same as in the browser wallet. */
 export function formatBalance(
   raw: string | null | undefined,

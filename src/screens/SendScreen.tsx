@@ -15,7 +15,7 @@ import { AccountSeal } from "../components/Seal";
 import { Sheet } from "../components/Sheet";
 import { TokenAvatar } from "../components/TokenAvatar";
 import { Txt } from "../components/Txt";
-import { formatBalance } from "../lib/format";
+import { availableText, formatBalance } from "../lib/format";
 import { formatFee } from "../lib/unused-chi";
 import { chiToSupply, type ChiEstimate, type SendOutcome } from "../lib/rpc-client";
 import { NATIVE_TOKEN_CONTRACT, estimateSpend, nativeShortfallMessage } from "../lib/native-fee";
@@ -75,8 +75,8 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
   }, [activeToken, selectedToken]);
   const tokenAsset = state.watchedAssets.find((a) => a.contract === activeToken);
   const tokenSymbol = assetSymbol(tokenAsset ?? { contract: activeToken });
-  const tokenBal = state.assetBalances[activeToken] ?? "0";
-  const { amount, isMax, setAmount, typeAmount, takeAll } = useAmount(tokenBal === "null" ? "0" : tokenBal);
+  const tokenBal = state.assetBalances[activeToken] ?? null;
+  const { amount, isMax, setAmount, typeAmount, takeAll } = useAmount(tokenBal);
 
   const handleMax = () => { lightTap(); takeAll(); };
 
@@ -227,7 +227,7 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
           placeholder="0.00"
           keyboardType="decimal-pad"
           style={styles.amountInput}
-          end={<Button title="Max" variant="secondary" small onPress={handleMax} />}
+          end={tokenBal !== null && <Button title="Max" variant="secondary" small onPress={handleMax} />}
         />
         <Pressable
           accessibilityRole="button"
@@ -238,7 +238,7 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
           <TokenAvatar contract={activeToken} symbol={tokenSymbol} icon={tokenAsset?.icon} tracked size={34} />
           <View style={{ flex: 1 }}>
             <Txt kind="title" numberOfLines={1}>{tokenSymbol}</Txt>
-            <Txt kind="note" tone="muted" numberOfLines={1}>{`${formatBalance(tokenBal, 8)} available`}</Txt>
+            <Txt kind="note" tone="muted" numberOfLines={1}>{state.balancesLoading && tokenBal === null ? "…" : availableText(tokenBal, 8)}</Txt>
           </View>
           <Icon name="chevron-down" size={18} color={colors.muted} />
         </Pressable>

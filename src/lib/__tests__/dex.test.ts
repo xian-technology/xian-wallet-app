@@ -168,8 +168,8 @@ describe("DEX helpers", () => {
       })),
       getBalanceResult: jest.fn(async (_address: string, contract: string) => ({
         contract,
-        balance: contract === "currency" ? "12.5" : "0",
-        status: "available",
+        balance: contract === "currency" ? "12.5" : null,
+        status: contract === "currency" ? "available" : "unknown",
       })),
       call: jest.fn(async () => 30),
     } as unknown as XianRpcClient;
@@ -196,6 +196,7 @@ describe("DEX helpers", () => {
         expect.objectContaining({
           contract: "con_wtt",
           symbol: "WTT",
+          balance: null,
           feeOnTransfer: true,
         }),
       ]),

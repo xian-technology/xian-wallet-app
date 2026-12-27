@@ -16,7 +16,7 @@ import { Screen, Working } from "../components/Screen";
 import { Sheet } from "../components/Sheet";
 import { TokenAvatar } from "../components/TokenAvatar";
 import { Txt } from "../components/Txt";
-import { formatBalance, formatNumber } from "../lib/format";
+import { availableText, formatBalance, formatNumber } from "../lib/format";
 import { formatFee } from "../lib/unused-chi";
 import { assetSubline } from "../lib/assets";
 import { fonts, RADIUS, themed, useColors, useScheme } from "../theme";
@@ -28,6 +28,7 @@ import {
   DEFAULT_SLIPPAGE_BPS,
   DEX_ROUTER,
   dexNetworkKey,
+  lacks,
   type DexQuote,
   loadDexSnapshot,
   minReceived,
@@ -215,7 +216,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
   }, [fromToken, toToken, tokens]);
 
   const from = tokenByContract(snapshot, fromToken);
-  const { amount, isMax, setAmount, typeAmount, takeAll } = useAmount(from?.balance ?? "0");
+  const { amount, isMax, setAmount, typeAmount, takeAll } = useAmount(from?.balance ?? null);
   const quoteState = useMemo(() => quoteFor(snapshot, fromToken, toToken, amount), [amount, fromToken, snapshot, toToken]);
 
   const isTracked = (token: WalletDexTokenInfo | null) => state.watchedAssets.some(({ contract }) => contract === token?.contract);
@@ -224,7 +225,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
     ? blockedIntermediateToken(snapshot, quoteState.quote)
     : null;
   const needsApproval = Boolean(from && quoteState.quote && fixedUnits(from.allowance) < fixedUnits(quoteState.quote.amountIn));
-  const insufficient = Boolean(from && quoteState.quote && fixedUnits(from.balance) < fixedUnits(quoteState.quote.amountIn));
+  const insufficient = Boolean(from && quoteState.quote && lacks(from, quoteState.quote.amountIn));
   const canReview = Boolean(quoteState.quote && !blocked && !needsApproval && !insufficient);
 
   const buildSwapKwargs = (quote: DexQuote): Record<string, unknown> => ({
@@ -335,7 +336,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
       setError(quoteError ?? "Enter a valid trade amount.");
       return;
     }
-    if (from && fixedUnits(from.balance) < fixedUnits(quote.amountIn)) {
+    if (from && lacks(from, quote.amountIn)) {
       setError(`Insufficient ${tokenSymbol(from)} balance.`);
       return;
     }
@@ -613,7 +614,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
               key={token.contract}
               title={tokenSymbol(token)}
               note={assetSubline(token)}
-              value={formatTradeNumber(token.balance)}
+              value={formatBalance(token.balance, 18)}
               lead={<DexTokenAvatar token={token} tracked={isTracked(token)} />}
               selected={token.contract === chosen}
               onPress={() => selectToken(token)}
@@ -720,7 +721,7 @@ function TradeSide({ label, token, tracked, amount, onAmountChange, onMax, onSel
       <View style={styles.sideHead}>
         {/* Android cuts the last word of a label that has only the room it asked for. */}
         <Txt kind="label" tone="muted" style={{ flex: 1 }}>{label}</Txt>
-        {token && <Txt kind="note" tone="muted" numberOfLines={1}>{`${formatTradeNumber(token.balance)} available`}</Txt>}
+        {token && <Txt kind="note" tone="muted" numberOfLines={1}>{availableText(token.balance, 18)}</Txt>}
       </View>
       <View style={styles.sideBody}>
         <TextInput
@@ -735,7 +736,7 @@ function TradeSide({ label, token, tracked, amount, onAmountChange, onMax, onSel
           keyboardType="decimal-pad"
           style={styles.sideAmount}
         />
-        {onMax && <Button title="Max" variant="secondary" small onPress={onMax} />}
+        {onMax && token?.balance != null && <Button title="Max" variant="secondary" small onPress={onMax} />}
         <Pressable accessibilityRole="button" accessibilityLabel={`${label}: ${symbol}. Change`} onPress={onSelectToken} style={styles.token}>
           {token && <DexTokenAvatar token={token} tracked={tracked} size={26} />}
           <Txt kind="title" numberOfLines={1} style={{ maxWidth: 90 }}>{symbol}</Txt>

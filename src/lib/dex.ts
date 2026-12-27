@@ -1,5 +1,6 @@
 import { fixed, fixedValueText, NO_COMMAS } from "@xian-tech/client";
 import {
+  fixedUnits,
   minimumAmountOutV2,
   selectBestXianDexV2ExactInRoute,
 } from "@xian-tech/dex";
@@ -37,7 +38,8 @@ export interface WalletDexTokenInfo {
   logoUrl: string | null;
   logoSvg: string | null;
   precision: number | null;
-  balance: string;
+  /** Null when it could not be read. */
+  balance: string | null;
   allowance: string;
   feeOnTransfer: boolean;
 }
@@ -174,7 +176,7 @@ async function readDexTokenInfo(
   rpc: XianRpcClient,
   contract: string
 ): Promise<WalletDexTokenInfo> {
-  const [metadata, precisionRaw, balanceResult, allowanceRaw, feeOnTransferRaw] =
+  const [metadata, precisionRaw, balance, allowanceRaw, feeOnTransferRaw] =
     await Promise.all([
       rpc.getTokenMetadata(contract).catch(() => ({
         contract,
@@ -185,12 +187,8 @@ async function readDexTokenInfo(
       })),
       rpc.getState(contract, "metadata", ["precision"]).catch(() => null),
       state.publicKey
-        ? rpc.getBalanceResult(state.publicKey, contract).catch(() => ({
-            contract,
-            balance: "0",
-            status: "unknown" as const,
-          }))
-        : Promise.resolve({ contract, balance: "0", status: "unknown" as const }),
+        ? rpc.getBalanceResult(state.publicKey, contract).then((result) => result.balance)
+        : Promise.resolve(null),
       state.publicKey
         ? rpc.getState(contract, "approvals", [state.publicKey, DEX_ROUTER]).catch(() => 0)
         : Promise.resolve(0),
@@ -212,7 +210,7 @@ async function readDexTokenInfo(
     logoUrl: metadata.logoUrl,
     logoSvg: metadata.logoSvg,
     precision,
-    balance: String(balanceResult.balance ?? 0),
+    balance,
     allowance: fixedValueText(allowanceRaw) ?? String(allowanceRaw ?? 0),
     feeOnTransfer: feeOnTransferRaw === true,
   };
@@ -313,6 +311,11 @@ export function tokenByContract(
   contract: string
 ): WalletDexTokenInfo | null {
   return snapshot?.tokens.find((token) => token.contract === contract) ?? null;
+}
+
+/** Whether the token's balance is known and smaller than the amount. */
+export function lacks(token: WalletDexTokenInfo, amount: string): boolean {
+  return token.balance !== null && fixedUnits(token.balance) < fixedUnits(amount);
 }
 
 export function tokenSymbol(token: WalletDexTokenInfo | null | undefined): string {

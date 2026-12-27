@@ -1,3 +1,5 @@
+import { TokenNotFoundError } from "@xian-tech/client";
+
 import type {
   AssetNetworkState,
   AssetNetworkStates,
@@ -27,9 +29,8 @@ export function messageFromUnknown(value: unknown): string {
   }
 }
 
-export function isMissingContractError(value: unknown): boolean {
-  const message = messageFromUnknown(value);
-  return /Module\s.+\snot found/is.test(message);
+export function isMissingContractError(error: unknown): boolean {
+  return error instanceof TokenNotFoundError || /Module\s.+\snot found/is.test(messageFromUnknown(error));
 }
 
 export function activeAssetNetworkState(

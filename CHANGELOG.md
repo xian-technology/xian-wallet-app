@@ -24,6 +24,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- A balance that cannot be read shows as unknown, not as 0, and no longer says
+  that you have too little for a swap.
 - A swap no longer takes a route through a token that charges a fee on
   transfers. The exchange refuses it, so the pair looked untradable.
 - A site that sent a prepared transaction gets its hash also when the app was

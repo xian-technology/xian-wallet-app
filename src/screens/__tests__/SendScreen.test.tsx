@@ -70,6 +70,14 @@ describe("SendScreen", () => {
     jest.useRealTimers();
   });
 
+  it("says that a balance is unknown instead of 0", async () => {
+    const { state } = mockUseWallet() as { state: { assetBalances: Record<string, string | null> } };
+    state.assetBalances = { currency: null };
+    const screen = await render(<SendScreen navigation={{ navigate: jest.fn() } as never} route={{ params: { token: "currency" } } as never} />);
+    expect(screen.getByText("Balance unknown")).toBeTruthy();
+    expect(screen.queryByText("Max")).toBeNull();
+  });
+
   it("shows a comma from the number keys as a point, and refuses a pasted thousand", async () => {
     const screen = await render(<SendScreen navigation={{ navigate: jest.fn() } as never} route={{ params: { token: "currency" } } as never} />);
     const amount = () => screen.getByLabelText("Amount");

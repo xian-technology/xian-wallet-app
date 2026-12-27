@@ -183,6 +183,18 @@ describe("TradeScreen", () => {
     expect(screen.queryByText("Swap summary")).toBeNull();
   });
 
+  it("lets the network decide while a balance is unknown", async () => {
+    mockGetBalanceResult.mockImplementation(async (_address, contract) => ({ contract, balance: null, status: "unknown" }));
+    approved = true;
+    const screen = await render(<TradeScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />);
+    await screen.findByText("Enter amount");
+    expect(screen.getAllByText("Balance unknown")).toHaveLength(2);
+    expect(screen.queryByText("Max")).toBeNull();
+    await fireEvent.changeText(screen.getAllByPlaceholderText("0.00")[0], "1");
+    await fireEvent.press(await screen.findByText("Review swap"));
+    expect(await screen.findByText("Swap summary")).toBeTruthy();
+  });
+
   it("takes the fee out of Max when it pays with XIAN", async () => {
     xianBalance = "605.5";
     approved = true;
