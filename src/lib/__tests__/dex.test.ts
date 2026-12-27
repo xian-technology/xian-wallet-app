@@ -89,6 +89,13 @@ function snapshot(): WalletDexSnapshot {
 }
 
 describe("DEX helpers", () => {
+  it("leaves a token that takes a fee on transfers out of the middle of a route", () => {
+    const market = snapshot();
+    market.tokens = market.tokens.map((token) => ({ ...token, feeOnTransfer: token.contract === "con_a" }));
+    expect(buildDexQuote(market, "currency", "con_b", "10")?.path).toEqual([1]);
+    expect(buildDexQuote(market, "currency", "con_a", "10")?.path).toEqual([2]);
+  });
+
   it("chooses the best multi-hop route and applies slippage", () => {
     const quote = buildDexQuote(snapshot(), "currency", "con_b", "10");
 
