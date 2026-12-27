@@ -286,6 +286,29 @@ describe("wallet-controller", () => {
     expect(mockStoredSession).toBeNull();
   });
 
+  it("keeps what is saved while the key of a new account is made", async () => {
+    const controller = createWalletController();
+    await controller.createWallet({ password: "secret123", mnemonic: VALID_MNEMONIC });
+    const { mnemonicToSeed } = jest.requireMock("@scure/bip39") as { mnemonicToSeed: jest.Mock };
+    const derive = mnemonicToSeed.getMockImplementation()!;
+    mnemonicToSeed.mockImplementationOnce(async (mnemonic: unknown) => {
+      mockStoredState = { ...mockStoredState!, connectedOrigins: ["wc:new-site"] };
+      return derive(mnemonic);
+    });
+    await controller.addAccount();
+    expect(mockStoredState!.accounts!.map((account) => account.index)).toEqual([0, 1]);
+    expect(mockStoredState!.connectedOrigins).toEqual(["wc:new-site"]);
+  });
+
+  it("adds one account when two are asked for at once", async () => {
+    const controller = createWalletController();
+    await controller.createWallet({ password: "secret123", mnemonic: VALID_MNEMONIC });
+    const results = await Promise.allSettled([controller.addAccount(), controller.addAccount()]);
+    const indexes = mockStoredState!.accounts!.map((account) => account.index);
+    expect(new Set(indexes).size).toBe(indexes.length);
+    expect(results.some((result) => result.status === "fulfilled")).toBe(true);
+  });
+
   it("stays unlocked when the account changes after an app restart", async () => {
     const controller = createWalletController();
     await controller.createWallet({ password: "secret123", mnemonic: VALID_MNEMONIC });

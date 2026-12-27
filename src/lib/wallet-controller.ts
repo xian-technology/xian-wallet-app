@@ -198,6 +198,13 @@ async function derivePrivateKeyFromMnemonic(
   return bytesToHex(sha256Digest(buffer));
 }
 
+function nextAccountIndex(state: StoredWalletState | null): number {
+  if (!state) {
+    throw new Error("no wallet");
+  }
+  return Math.max(0, ...(state.accounts ?? []).map((account) => account.index)) + 1;
+}
+
 function getPublicKey(privateKeyHex: string): string {
   return new Ed25519Signer(privateKeyHex).address;
 }
@@ -816,14 +823,7 @@ export function createWalletController() {
       if (!unlockedMnemonic || !unlockedSessionKey) {
         throw new Error("wallet must be unlocked");
       }
-      const state = await store.loadState();
-      if (!state) {
-        throw new Error("no wallet");
-      }
-
-      const accounts = state.accounts ?? [];
-      const nextIndex =
-        accounts.length > 0 ? Math.max(...accounts.map((account) => account.index)) + 1 : 1;
+      const nextIndex = nextAccountIndex(await store.loadState());
       const privateKey = await derivePrivateKeyFromMnemonic(unlockedMnemonic, nextIndex);
       const publicKey = getPublicKey(privateKey);
       const encryptedPrivateKey = await encryptPrivateKeyWithSessionKey(
@@ -831,6 +831,12 @@ export function createWalletController() {
         unlockedSessionKey
       );
 
+      // Making the key takes a while on a phone. The account joins the wallet as it is by now.
+      const state = await store.loadState();
+      if (!state || nextAccountIndex(state) !== nextIndex) {
+        throw new Error("another account was added at the same time; try again");
+      }
+      const accounts = state.accounts ?? [];
       accounts.push({
         index: nextIndex,
         publicKey,
