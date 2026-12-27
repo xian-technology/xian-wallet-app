@@ -65,6 +65,8 @@ const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 // How long a site's transaction is followed until the wallet looks at its effect.
 const SETTLE_TIMEOUT_MS = 30_000;
 const TRUSTED_DAPP_POLICY_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+// The answer of the browser wallet. Sites know by it that nothing was sent.
+const USER_REJECTED = { code: 4100, message: "user rejected the request" };
 
 type WalletKitClient = Awaited<ReturnType<typeof WalletKit.init>>;
 
@@ -1186,7 +1188,10 @@ export async function rejectWalletConnectRequest(id: number): Promise<void> {
     return;
   }
   try {
-    await respondWithError(walletKit, pending, "User rejected.");
+    await walletKit.respondSessionRequest({
+      topic: pending.topic,
+      response: formatJsonRpcError(pending.id, USER_REJECTED)
+    });
   } finally {
     finishPendingRequest(id);
   }

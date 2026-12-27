@@ -416,6 +416,14 @@ describe("WalletConnect request resolution", () => {
     });
   });
 
+  it("tells the site of a no in the words and with the code of the browser wallet", async () => {
+    const id = await queueSendCall();
+    await rejectWalletConnectRequest(id);
+    expect(mockRespondSessionRequest.mock.calls).toEqual([[
+      { topic: "topic", response: { id, error: { code: 4100, message: "user rejected the request" } } }
+    ]]);
+  });
+
   it("does not let a rejection overtake an approval that is already executing", async () => {
     const id = await queueSendCall();
     const broadcast = deferred<unknown>();
