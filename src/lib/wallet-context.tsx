@@ -10,6 +10,7 @@ import type { NamedAccount } from "@xian-tech/client";
 
 import { View } from "react-native";
 
+import { NewerWalletDataError } from "./newer-wallet";
 import { observeSessionExpiry, onUse, type SessionDeadline } from "./session-expiry";
 import {
   type StoredWalletState,
@@ -72,6 +73,8 @@ export interface WalletState {
   assetBalances: Record<string, string | null>;
   balancesLoading: boolean;
   contacts: Contact[];
+  /** A newer version of the app saved the wallet; this one can only ask for the update. */
+  needsUpdate?: boolean;
 }
 
 export interface ActivityRefreshRequest {
@@ -199,7 +202,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     const id = ++refreshesAsked.current;
     // A later refresh knows about everything that happened since, such as a lock.
     const outdated = () => id !== refreshesAsked.current;
-    const walletState = await loadWalletState();
+    let walletState: StoredWalletState | null;
+    try {
+      walletState = await loadWalletState();
+    } catch (error) {
+      if (!(error instanceof NewerWalletDataError)) throw error;
+      setState((prev) => ({ ...prev, loading: false, needsUpdate: true }));
+      return;
+    }
     const session = await loadUnlockedWalletMaterial();
     const contacts = await loadContacts();
     if (outdated()) return;

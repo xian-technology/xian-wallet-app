@@ -1,4 +1,5 @@
 import type {StoredPrivateProfile} from "@xian-tech/client/matrict-product";
+import { NewerWalletDataError } from "./newer-wallet";
 import { OperationQueue } from "./operation-queue";
 /**
  * Mobile storage adapter that implements the WalletControllerStore interface.
@@ -136,15 +137,25 @@ export interface StoredDexAvailability {
   checkedAt: string;
 }
 
+/**
+ * The format of the stored wallet; without a `version` it is 1. Raise and store it with
+ * every change that this version would misread: an earlier app then leaves the data alone.
+ */
+const WALLET_STATE_VERSION = 1;
+
 // Wallet state
 export async function loadWalletState(): Promise<StoredWalletState | null> {
   const raw = await AsyncStorage.getItem(WALLET_STATE_KEY);
   if (!raw) return null;
+  let state: (StoredWalletState & { version?: unknown }) | null;
   try {
-    return JSON.parse(raw);
+    state = JSON.parse(raw);
   } catch {
     return null;
   }
+  const versions = [state?.version, state?.walletEncryption?.version].map((version) => Number(version ?? 1));
+  if (!versions.every((version) => version <= WALLET_STATE_VERSION)) throw new NewerWalletDataError();
+  return state;
 }
 
 const walletStateWrites = new OperationQueue();
@@ -186,11 +197,17 @@ export async function updateWalletState(
 /** Explicit wallet creation/import may replace the previous encryption context. */
 export async function replaceWalletState(state: StoredWalletState): Promise<void> {
   const serialized = JSON.stringify(state);
-  await walletStateWrites.run(() => AsyncStorage.setItem(WALLET_STATE_KEY, serialized));
+  await walletStateWrites.run(async () => {
+    await loadWalletState();
+    await AsyncStorage.setItem(WALLET_STATE_KEY, serialized);
+  });
 }
 
 export async function clearWalletState(): Promise<void> {
-  await walletStateWrites.run(() => AsyncStorage.removeItem(WALLET_STATE_KEY));
+  await walletStateWrites.run(async () => {
+    await loadWalletState();
+    await AsyncStorage.removeItem(WALLET_STATE_KEY);
+  });
 }
 
 /** Replace a captured wallet snapshot only while it is still the stored state. */

@@ -18,6 +18,7 @@ import { NetworkBadge } from "./src/components/NetworkBadge";
 import { Working } from "./src/components/Screen";
 import { Toast } from "./src/components/Toast";
 import { SetupScreen } from "./src/screens/SetupScreen";
+import { UpdateScreen } from "./src/screens/UpdateScreen";
 import { LockScreen } from "./src/screens/LockScreen";
 import { HomeScreen } from "./src/screens/HomeScreen";
 import { ManageAssetsScreen } from "./src/screens/ManageAssetsScreen";
@@ -101,6 +102,10 @@ function AppNavigator() {
 
   if (state.loading) {
     return <Working />;
+  }
+
+  if (state.needsUpdate) {
+    return <UpdateScreen />;
   }
 
   if (!state.hasWallet || !state.unlocked) {

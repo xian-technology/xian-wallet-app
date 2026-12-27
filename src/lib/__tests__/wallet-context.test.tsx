@@ -1,6 +1,7 @@
 import React from "react";
 import { act, fireEvent, render } from "@testing-library/react-native";
 import { Text } from "react-native";
+import { NewerWalletDataError } from "../newer-wallet";
 import { WalletProvider, useWallet } from "../wallet-context";
 
 const START = 1_800_000_000_000;
@@ -12,7 +13,10 @@ jest.mock("../wallet-controller", () => ({
   loadUnlockedWalletMaterial: async () => mockSession
 }));
 jest.mock("../storage", () => ({
-  loadWalletState: async () => mockWallet,
+  loadWalletState: async () => {
+    if (mockWallet instanceof Error) throw mockWallet;
+    return mockWallet;
+  },
   loadContacts: () => mockLoadContacts(),
   updateWalletState: async (update: (state: unknown) => unknown) => (mockWallet = update(mockWallet))
 }));
@@ -61,6 +65,13 @@ it("locks five minutes after the last touch, not after unlocking", async () => {
   expect(seen.length).toBe(before);
   await wait(1);
   expect(screen.getByText("locked")).toBeTruthy();
+});
+
+it("knows data of a newer app from no wallet", async () => {
+  mockWallet = new NewerWalletDataError();
+  await render(<WalletProvider><Page /></WalletProvider>);
+  await wait(0);
+  expect(wallet.state).toMatchObject({ loading: false, needsUpdate: true, hasWallet: false });
 });
 
 it("does not open a locked wallet at a touch", async () => {
