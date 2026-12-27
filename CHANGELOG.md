@@ -24,6 +24,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- A request shows how long a blank in its text is. A site could push the rest of
+  a message out of sight with a long row of spaces.
 - A comma typed into an amount shows as a point at once, and a pasted amount
   with a comma is refused. The wallet read "1,000" as 1, while it shows a
   thousand the same way.

@@ -35,7 +35,7 @@ function requestTitle(request: DappSessionRequest): string {
 }
 
 const HIDDEN_CHARACTERS_WARNING =
-  "This request contains invisible or text-direction characters. They are shown as [U+XXXX] markers.";
+  "This request contains invisible or text-direction characters or a long blank. They are shown as markers in [brackets].";
 
 function requestPayload(request: DappSessionRequest): { text: string; revealed: boolean } {
   return revealHiddenCharacters(jsonText(request.request.params ?? {}, 2));

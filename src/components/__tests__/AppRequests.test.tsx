@@ -168,7 +168,7 @@ describe("AppRequests", () => {
     await waitFor(() => expect(screen.getByText("Not estimated")).toBeTruthy());
     expect(screen.getByText(/pay alice\[U\+202E\]ecilab/)).toBeTruthy();
     expect(
-      screen.getByText("This request contains invisible or text-direction characters. They are shown as [U+XXXX] markers.")
+      screen.getByText("This request contains invisible or text-direction characters or a long blank. They are shown as markers in [brackets].")
     ).toBeTruthy();
     expect(
       screen.getByText("Domain mismatch: this request came from https://evil.example, not the site the app claims to be.")

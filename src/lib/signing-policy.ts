@@ -28,8 +28,17 @@ function codePointLabel(character: string): string {
   return `[U+${codePoint.toString(16).toUpperCase().padStart(4, "0")}]`;
 }
 
-/** Replace hidden characters with visible [U+XXXX] markers for review. */
+// A blank this long can push what follows out of the visible part.
+const LONG_BLANK = 40;
+const MANY_LINES = 5;
+
+function markLongBlank(blank: string): string {
+  const long = blank.length >= LONG_BLANK || blank.split("\n").length > MANY_LINES;
+  return long ? ` [${blank.length} blank characters] ` : blank;
+}
+
+/** Replace hidden characters with visible [U+XXXX] markers, and long blanks with their length. */
 export function revealHiddenCharacters(text: string): { text: string; revealed: boolean } {
-  const revealedText = text.replace(HIDDEN_CHARACTER, codePointLabel);
+  const revealedText = text.replace(HIDDEN_CHARACTER, codePointLabel).replace(/\s{5,}/g, markLongBlank);
   return { text: revealedText, revealed: revealedText !== text };
 }
