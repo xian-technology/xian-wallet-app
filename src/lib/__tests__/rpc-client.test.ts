@@ -46,6 +46,7 @@ jest.mock("../wallet-controller", () => ({
   signWalletTransaction: (...args: unknown[]) => mockSignTx(...args.slice(2))
 }));
 
+import { prepareTransaction } from "@xian-tech/client";
 import { XianRpcClient, chiToSupply } from "../rpc-client";
 import { SimulationFailedError } from "../simulation";
 
@@ -248,6 +249,19 @@ describe("XianRpcClient", () => {
       contract: "currency", function: "transfer", kwargs: {}, chi: 500
     })).rejects.toThrow("set to another-chain");
     expect(mockSendTx).not.toHaveBeenCalled();
+  });
+
+  it("tells the hash of a signed transaction before it goes out", async () => {
+    const tx = { metadata: { signature: "ab".repeat(64) }, payload: {
+      sender: "11".repeat(32), contract: "currency", function: "transfer", kwargs: { to: "bob" }, chain_id: "xian-local", nonce: 1, chi_supplied: 500
+    } };
+    const order: string[] = [];
+    mockBroadcastTx.mockImplementation(async () => { order.push("sent"); });
+    await new XianRpcClient("http://127.0.0.1:26657").broadcastSignedTransaction(tx, {
+      mode: "commit", onPreparedTransaction: async ({ txHash }) => { order.push(txHash); }
+    });
+    expect(order).toEqual([prepareTransaction(tx).txHash, "sent"]);
+    expect(mockBroadcastTx).toHaveBeenLastCalledWith(tx, { mode: "commit" });
   });
 
   it("retains the signed hash as pending when both the broadcast reply and receipt are unavailable", async () => {

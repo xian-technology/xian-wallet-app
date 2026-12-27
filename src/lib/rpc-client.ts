@@ -15,6 +15,8 @@ import {
   type NameOwnerClient,
   type NamedAccount,
   NonceReservationError,
+  type PreparedTransaction,
+  prepareTransaction,
   type SimulateRequest,
   type TransactionReceipt,
   type TransactionSubmission,
@@ -499,14 +501,16 @@ export class XianRpcClient {
 
   async broadcastSignedTransaction(
     tx: XianSignedTransaction,
-    options?: {
+    { onPreparedTransaction, ...options }: {
       mode?: BroadcastMode;
       waitForTx?: boolean;
       timeoutMs?: number;
       pollIntervalMs?: number;
-    }
+      onPreparedTransaction?: (prepared: PreparedTransaction) => Promise<void>;
+    } = {}
   ): Promise<TransactionSubmission> {
     this.assertTransportAllowed();
+    await onPreparedTransaction?.(prepareTransaction(tx, this.client.vmProfile));
     return this.client.broadcastTx(tx, options);
   }
 
@@ -548,7 +552,7 @@ export class XianRpcClient {
   /** Automatic calls use the SDK's serialized release/quarantine nonce lifecycle. */
   async sendCall(opts: {
     beforeSign?: () => Promise<void>;
-    onPreparedTransaction?:(prepared:import("@xian-tech/client").PreparedTransaction)=>Promise<void>;
+    onPreparedTransaction?:(prepared: PreparedTransaction) => Promise<void>;
     privateKey: string;
     contract: string;
     function: string;

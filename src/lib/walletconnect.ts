@@ -13,6 +13,7 @@ import { WalletKit, type WalletKitTypes } from "@reown/walletkit";
 import {
   createXianMessageSigningPayload,
   Ed25519Signer,
+  type PreparedTransaction,
   type TransactionSubmission
 } from "@xian-tech/client";
 import {
@@ -374,6 +375,9 @@ async function executeXianRequest(
     throw new Error("WalletConnect session is approved for a different account");
   }
   const signer = new Ed25519Signer(privateKey);
+  // Before it is sent: WalletConnect hands a request without an answer over again at the next start.
+  const onPreparedTransaction = ({ txHash }: PreparedTransaction) =>
+    saveSentForSite(sentForSiteKey(pending), txHash).catch(() => undefined);
 
   switch (request.method) {
     case "xian_requestAccounts":
@@ -464,7 +468,8 @@ async function executeXianRequest(
         mode: mode as BroadcastMode | undefined,
         waitForTx: waitForTx as boolean | undefined,
         timeoutMs: timeoutMs as number | undefined,
-        pollIntervalMs: pollIntervalMs as number | undefined
+        pollIntervalMs: pollIntervalMs as number | undefined,
+        onPreparedTransaction
       });
       await recordSubmittedTransaction(rpc, state, unsignedTx.payload, result);
       return result;
@@ -487,8 +492,7 @@ async function executeXianRequest(
         waitForTx: waitForTx as boolean | undefined,
         timeoutMs: timeoutMs as number | undefined,
         pollIntervalMs: pollIntervalMs as number | undefined,
-        // Before it is sent: WalletConnect hands a request without an answer over again at the next start.
-        onPreparedTransaction: ({ txHash }) => saveSentForSite(sentForSiteKey(pending), txHash).catch(() => undefined)
+        onPreparedTransaction
       });
       await recordSubmittedTransaction(rpc, state, {
         sender: state.publicKey, contract: txIntent.contract,

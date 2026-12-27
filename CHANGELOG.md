@@ -24,6 +24,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- A site that sent a prepared transaction gets its hash also when the app was
+  closed right after sending. You were asked again, and the site was told that
+  the payment had failed.
 - A request shows how long a blank in its text is. A site could push the rest of
   a message out of sight with a long row of spaces.
 - A comma typed into an amount shows as a point at once, and a pasted amount

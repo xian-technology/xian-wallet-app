@@ -155,8 +155,9 @@ jest.mock("../rpc-client", () => ({
     async signTransaction(_privateKey: string, tx: unknown) {
       return tx;
     }
-    async broadcastSignedTransaction(...args: unknown[]) {
-      return mockBroadcast(...args);
+    async broadcastSignedTransaction(tx: unknown, { onPreparedTransaction, ...options }: Record<string, unknown>) {
+      await (onPreparedTransaction as jest.Mock | undefined)?.({ txHash: "SENT" });
+      return mockBroadcast(tx, options);
     }
     async sendCall({ onPreparedTransaction, ...input }: Record<string, unknown>) {
       await (onPreparedTransaction as jest.Mock | undefined)?.({ txHash: "SENT" });
@@ -534,6 +535,32 @@ describe("WalletConnect request resolution", () => {
       id, result: { submitted: true, admission: "unknown", finalized: false, txHash: "SENT" },
     } });
     mockProvider.findMatchingXianDappPolicy.mockReset().mockReturnValue({ matched: false });
+  });
+
+  it("answers with the hash when a prepared transaction is handed over again", async () => {
+    const id = nextRequestId++;
+    const handOver = async () => {
+      mockHandlers.get("session_request")?.({ id, topic: "topic", params: {
+        chainId: `xian:${MOCK_CHAIN_ID}`,
+        request: { method: "xian_sendTransaction", params: { tx: { payload: {
+          sender: MOCK_ACCOUNT, chain_id: MOCK_CHAIN_ID, contract: "currency", function: "transfer", kwargs: {}, nonce: 1, chi_supplied: 10
+        } } } },
+      } });
+      await flush();
+      await flush();
+    };
+    mockBroadcast.mockImplementation(async () => { throw new Error("the app was closed"); });
+    mockRespondSessionRequest.mockImplementationOnce(async () => { throw new Error("relay is away"); });
+    await handOver();
+    await expect(approveWalletConnectRequest(id)).rejects.toThrow();
+
+    await handOver();
+
+    // Asked again, a yes would be refused for its used nonce, and the site told that a payment made has failed.
+    expect(queuedRequest(id)).toBeUndefined();
+    expect(mockRespondSessionRequest).toHaveBeenLastCalledWith({ topic: "topic", response: {
+      id, result: { submitted: true, admission: "unknown", finalized: false, txHash: "SENT" },
+    } });
   });
 
   it("sends although the transaction cannot be noted, or another site used the same request id", async () => {
