@@ -257,8 +257,8 @@ describe("XianRpcClient", () => {
       sender: "11".repeat(32), contract: "currency", function: "transfer", kwargs: { to: "bob" }, chain_id: "xian-local", nonce: 1, chi_supplied: 500
     } };
     const order: string[] = [];
-    mockBroadcastTx.mockImplementation(async () => { order.push("sent"); });
-    await new XianRpcClient("http://127.0.0.1:26657").broadcastSignedTransaction(tx, {
+    mockBroadcastTx.mockImplementation(async () => { order.push("sent"); return { submitted: true, admission: "accepted", finalized: true }; });
+    await new XianRpcClient("http://127.0.0.1:26657").sendSignedTransaction(tx, {
       mode: "commit", onPreparedTransaction: async ({ txHash }) => { order.push(txHash); }
     });
     expect(order).toEqual([prepareTransaction(tx).txHash, "sent"]);

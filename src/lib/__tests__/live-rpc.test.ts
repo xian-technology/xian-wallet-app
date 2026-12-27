@@ -2,6 +2,7 @@ import { expect, it, jest } from "@jest/globals";
 import { fixed, generatePrivateKey, publicKeyFromPrivateKey } from "@xian-tech/client";
 import { XianRpcClient } from "../rpc-client";
 
+jest.mock("@react-native-async-storage/async-storage", () => require("@react-native-async-storage/async-storage/jest"));
 // The stored wallet needs a phone; the key signs here as it does there.
 jest.mock("../wallet-controller", () => {
   const { Ed25519Signer } = jest.requireActual<typeof import("@xian-tech/client")>("@xian-tech/client");

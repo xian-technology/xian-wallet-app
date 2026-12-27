@@ -24,6 +24,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- After a transaction got lost on its way, you can send again after ten minutes
+  without closing the app. The wallet also remembers it when the app was closed,
+  so another transaction does not silently take its place.
 - The app no longer opens or replaces a wallet that a newer version saved. It
   leaves the data alone and asks for the update.
 - The wallet introduces itself to sites with the address of the Xian website.

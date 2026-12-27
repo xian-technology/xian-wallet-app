@@ -155,7 +155,7 @@ jest.mock("../rpc-client", () => ({
     async signTransaction(_privateKey: string, tx: unknown) {
       return tx;
     }
-    async broadcastSignedTransaction(tx: unknown, { onPreparedTransaction, ...options }: Record<string, unknown>) {
+    async sendSignedTransaction(tx: unknown, { onPreparedTransaction, ...options }: Record<string, unknown>) {
       await (onPreparedTransaction as jest.Mock | undefined)?.({ txHash: "SENT" });
       return mockBroadcast(tx, options);
     }

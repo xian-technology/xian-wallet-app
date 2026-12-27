@@ -464,7 +464,7 @@ async function executeXianRequest(
         throw new Error("transaction chain does not match the active wallet chain");
       }
       const signedTx = await rpc.signTransaction(privateKey, unsignedTx);
-      const result = await rpc.broadcastSignedTransaction(signedTx, {
+      const result = await rpc.sendSignedTransaction(signedTx, {
         mode: mode as BroadcastMode | undefined,
         waitForTx: waitForTx as boolean | undefined,
         timeoutMs: timeoutMs as number | undefined,

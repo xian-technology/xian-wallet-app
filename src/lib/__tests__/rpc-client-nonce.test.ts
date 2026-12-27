@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { createHash } from "node:crypto";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { decodeSubmittedTransaction, type XianSignedTransaction } from "@xian-tech/client";
 import { XianRpcClient } from "../rpc-client";
 import { rpcClientForState } from "../network-client";
@@ -19,7 +20,7 @@ jest.mock("../wallet-controller", () => {
 
 describe("mobile automatic nonce ownership", () => {
   const originalFetch = global.fetch;
-  afterEach(() => { global.fetch = originalFetch; });
+  afterEach(async () => { global.fetch = originalFetch; await AsyncStorage.clear(); });
 
   it("recovers a lost broadcast reply by the hash of the signed bytes without resending", async () => {
     let submittedHash = "";
@@ -65,7 +66,7 @@ describe("mobile automatic nonce ownership", () => {
     });
     await expect(send()).resolves.toMatchObject({ admission: "unknown", finalized: false });
     await expect(send()).rejects.toThrow(
-      "An earlier transaction of this account is not confirmed yet. Wait for it. If it does not arrive within 10 minutes, close the app completely and open it again."
+      "An earlier transaction of this account is not confirmed yet. Wait for it. If it never arrives, you can send again after 10 minutes."
     );
   });
 
