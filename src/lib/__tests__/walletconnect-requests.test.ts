@@ -236,7 +236,8 @@ async function queueSendCall(
     chi: 1000,
   },
   verifyContext?: unknown,
-  wrapParams = false
+  wrapParams = false,
+  expiryTimestamp?: number
 ): Promise<number> {
   await initializeWalletConnect();
   const id = nextRequestId++;
@@ -246,7 +247,7 @@ async function queueSendCall(
     verifyContext,
     params: {
       chainId: `xian:${MOCK_CHAIN_ID}`,
-      request: { method: "xian_sendCall", params: wrapParams ? [{ intent }] : { intent } },
+      request: { method: "xian_sendCall", params: wrapParams ? [{ intent }] : { intent }, expiryTimestamp },
     },
   });
   for (let attempt = 0; attempt < 20; attempt += 1) {
@@ -331,6 +332,52 @@ describe("WalletConnect request resolution", () => {
     mockBroadcast.mockImplementation(async () => ({ submitted: true, admission: "accepted", finalized: false }));
     await expect(approveWalletConnectRequest(id)).rejects.toThrow("intent chain does not match");
     expect(mockBroadcast).not.toHaveBeenCalled();
+  });
+
+  describe("a request the site has given up on", () => {
+    const TRANSFER = { contract: "currency", function: "transfer", kwargs: { amount: 5, to: "bob" }, chi: 1000 };
+    const inSeconds = (seconds: number) => Math.floor(Date.now() / 1000) + seconds;
+    const expired = (id: number) => ({ topic: "topic", response: { id, error: expect.stringContaining("expired") } });
+    const deliver = async (id: number) => {
+      await initializeWalletConnect();
+      mockHandlers.get("session_request")?.({
+        id, topic: "topic",
+        params: { chainId: `xian:${MOCK_CHAIN_ID}`, request: { method: "xian_sendCall", params: { intent: TRANSFER }, expiryTimestamp: inSeconds(-1) } },
+      });
+      await flush();
+    };
+
+    it("is not carried out by a rule when it is handed over again at the next start", async () => {
+      mockProvider.findMatchingXianDappPolicy.mockReturnValueOnce({ matched: true, policy: { id: "rule" } });
+      const id = nextRequestId++;
+      await deliver(id);
+      mockProvider.findMatchingXianDappPolicy.mockReset().mockReturnValue({ matched: false });
+
+      expect(mockBroadcast).not.toHaveBeenCalled();
+      expect(getWalletConnectState().requests.some((request) => request.id === id)).toBe(false);
+      expect(mockRespondSessionRequest.mock.calls).toEqual([[expired(id)]]);
+    });
+
+    it("is not sent when the yes comes too late", async () => {
+      const id = await queueSendCall(TRANSFER, undefined, false, inSeconds(60));
+      const clock = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
+      try {
+        await expect(approveWalletConnectRequest(id)).rejects.toThrow("expired");
+      } finally {
+        clock.mockRestore();
+      }
+      expect(mockBroadcast).not.toHaveBeenCalled();
+      expect(mockRespondSessionRequest.mock.calls).toEqual([[expired(id)]]);
+    });
+
+    it("is still answered with its transaction when that was sent", async () => {
+      const id = nextRequestId++;
+      mockStorage.loadSentForSite.mockImplementationOnce(async () => "SENT");
+      await deliver(id);
+      expect(mockRespondSessionRequest.mock.calls).toEqual([[
+        { topic: "topic", response: { id, result: { submitted: true, admission: "unknown", finalized: false, txHash: "SENT" } } }
+      ]]);
+    });
   });
 
   it("does not let a rejection overtake an approval that is already executing", async () => {

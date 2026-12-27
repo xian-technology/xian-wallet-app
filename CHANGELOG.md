@@ -29,6 +29,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
   thousand the same way.
 - A transaction you approved for a WalletConnect site can no longer be sent a
   second time after the app was closed before the site had its answer.
+- A WalletConnect request the site has given up on is no longer carried out, by
+  you or by an auto-approval rule. The site asks again, so you could have paid
+  twice.
 - **Approve** and **Connect** wait half a second, so a site cannot bring its
   question up right under a tap that was meant for something else.
 - When an earlier transaction got lost, the app says what to do.

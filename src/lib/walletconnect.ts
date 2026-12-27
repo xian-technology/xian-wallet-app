@@ -108,6 +108,8 @@ export interface DappSessionProposal {
 export interface DappSessionRequest {
   id: number;
   topic: string;
+  /** When the site stops waiting for the answer, in seconds. */
+  expiry?: number;
   origin: string;
   sessionName: string;
   caipChainId?: string;
@@ -544,6 +546,10 @@ function authorizePendingRequest(
   if (!session) {
     throw new Error("WalletConnect session is no longer active");
   }
+  // The site has reported a failure by then, and asks again: serving both would pay twice.
+  if (pending.expiry != null && pending.expiry * 1000 <= Date.now()) {
+    throw new Error("This request has expired. Start again from the site.");
+  }
   return authorizeXianWalletConnectRequest({
     namespaces: session.namespaces,
     caipChainId: pending.caipChainId ?? "",
@@ -599,6 +605,7 @@ function requestSummary(
   return {
     id: event.id,
     topic: event.topic,
+    expiry: event.params.request.expiryTimestamp,
     origin: wcOrigin(event.topic),
     sessionName: sessionName(event.topic),
     caipChainId: event.params.chainId,
@@ -863,16 +870,16 @@ function attachListeners(client: WalletKitClient): void {
   client.on("session_request", (event) => {
     void (async () => {
       let pending = requestSummary(event);
+      const txHash = await loadSentForSite(sentForSiteKey(pending));
+      if (txHash) {
+        await respondWithResult(client, pending, { submitted: true, admission: "unknown", finalized: false, txHash });
+        return;
+      }
       try {
         authorizePendingRequest(client, pending);
       } catch (error) {
         await respondWithError(client, pending, error);
         emitChange();
-        return;
-      }
-      const txHash = await loadSentForSite(sentForSiteKey(pending));
-      if (txHash) {
-        await respondWithResult(client, pending, { submitted: true, admission: "unknown", finalized: false, txHash });
         return;
       }
       const siteChi = siteChiSendCall(pending.request);
