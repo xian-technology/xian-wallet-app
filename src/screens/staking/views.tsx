@@ -344,8 +344,8 @@ function StepStatement({ title, amount, note }: { title: string; amount: string;
   );
 }
 
-export function ReviewPage({ overview, step: { action, estimate, chiRate } }: { overview: StakingOverview; step: At<"review"> }) {
-  const review = stakingReview(overview, action, { chi: estimate.supply, chiRate });
+export function ReviewPage({ overview, balance, step: { action, estimate, chiRate } }: { overview: StakingOverview; balance: string | null; step: At<"review"> }) {
+  const review = stakingReview(overview, action, { chi: estimate.supply, chiRate, balance });
   if (!review) return <Banner tone="warning">This has changed in the meantime. Go back and look again.</Banner>;
   const call = stakingActionCall(action);
   return (

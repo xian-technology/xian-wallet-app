@@ -89,7 +89,7 @@ function Step({ flow, overview, step, busy, refresh }: StepProps) {
   if (step.at === "choose") return <Screen key="choose"><ValidatorList validators={overview.validators} open={openValidator} /></Screen>;
   if (step.at === "review") {
     const actions = <ReviewActions title={STAKING_TEXT[step.action.kind].title} back="Cancel" review={flow.review} send={() => send(flow, step)} edit={() => go(step.from)} />;
-    return <Screen key="review" footer={actions}><ReviewPage overview={overview} step={step} /></Screen>;
+    return <Screen key="review" footer={actions}><ReviewPage overview={overview} balance={flow.balance} step={step} /></Screen>;
   }
   const account = step.at === "allow" ? step.action.validator : step.account;
   const validator = overview.validators.find((entry) => entry.account === account);

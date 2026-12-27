@@ -176,6 +176,16 @@ it("explains an amount that is not possible", async () => {
   expect(estimateChi).not.toHaveBeenCalled();
 });
 
+it("says when collecting takes the XIAN that has to stay for taking out", async () => {
+  balance = "21";
+  wallet();
+  withStake();
+  const screen = await open();
+  await pressText(screen, "Berlin");
+  await pressText(screen, "Collect rewards");
+  expect(await screen.findByText(/less than 20 XIAN are left in your wallet/)).toBeTruthy();
+});
+
 it("offers no amount while the balance or the fee is unknown, or nothing is left", async () => {
   balance = null;
   wallet();
