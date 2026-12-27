@@ -6,7 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import type { NamedAccount } from "@xian-tech/client";
+import { missingAddressText, privateKeyAccount, shownAccounts, type NamedAccount, type ShownWalletAccount } from "@xian-tech/client";
 
 import { View } from "react-native";
 
@@ -42,25 +42,28 @@ import { useAccountProfile } from "./use-account-profile";
 import { useLiveBalances } from "./use-live-balances";
 import { useStakeToFetch } from "./use-stake-to-fetch";
 import { useUpgrade } from "./use-upgrade";
+import { useNetworkAccounts } from "./use-network-accounts";
 import { useNetworkStatus, type NetworkStatus } from "./use-network-status";
 
 export type { StoredWalletState, Contact };
 
-export interface WalletAccount {
-  index: number;
-  publicKey: string;
-  name: string;
-}
+/** An account may be listed twice, with its old and its new address. */
+export type WalletAccount = ShownWalletAccount;
 
 /** Whose balances these are. */
 const balanceOwner = ({ publicKey, activeNetworkId, rpcUrl }: Pick<WalletState, "publicKey" | "activeNetworkId" | "rpcUrl">) =>
-  JSON.stringify([publicKey, activeNetworkId, rpcUrl]);
+  JSON.stringify([publicKey || null, activeNetworkId, rpcUrl]);
 
 export interface WalletState {
   loading: boolean;
   hasWallet: boolean;
   unlocked: boolean;
+  /** The address in use on the active network. */
   publicKey?: string;
+  /** Why there is none. */
+  missingAddress?: string;
+  /** Whether a private key belongs to the account in use. */
+  hasPrivateKey?: boolean;
   accounts: WalletAccount[];
   activeAccountIndex: number;
   seedSource?: "privateKey" | "mnemonic";
@@ -116,6 +119,8 @@ export interface WalletContextValue {
   /** Where an account from the old network stands on its way to new keys; null until the network answered. */
   upgrade: WalletUpgrade | null;
   checkUpgrade: () => Promise<WalletUpgrade | null>;
+  /** The node says something else about accounts than was learned before. */
+  nodeWarning?: string;
   refresh: () => Promise<void>;
   refreshBalances: () => Promise<void>;
   setContacts: (contacts: Contact[]) => Promise<void>;
@@ -227,14 +232,6 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       ? walletState.networkPresets.find((p) => p.id === walletState.activeNetworkId) ?? walletState.networkPresets[0]
       : undefined;
 
-    const accounts: WalletAccount[] = walletState?.accounts
-      ? walletState.accounts.map((a) => ({
-          index: a.index,
-          publicKey: a.publicKey,
-          name: a.name,
-        }))
-      : [];
-
     // A touch may have moved the deadline while this was loading.
     sessionDeadline.current = session ? Math.max(sessionDeadline.current, session.expiresAt) : 0;
     setState((prev) => ({
@@ -242,8 +239,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       loading: false,
       hasWallet: walletState != null,
       unlocked: sessionDeadline.current > Date.now(),
-      publicKey: walletState?.publicKey,
-      accounts,
+      publicKey: walletState?.publicKey || undefined,
+      missingAddress: walletState ? missingAddressText(walletState) ?? undefined : undefined,
+      hasPrivateKey: walletState !== null && privateKeyAccount(walletState) !== null,
+      accounts: walletState ? shownAccounts(walletState) : [],
       activeAccountIndex: walletState?.activeAccountIndex ?? 0,
       seedSource: walletState?.seedSource,
       rpcUrl: walletState?.rpcUrl ?? "http://127.0.0.1:26657",
@@ -269,7 +268,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const refreshBalances = useCallback(async () => {
     const id = ++balancesAsked.current;
     const walletState = await loadWalletState();
-    if (!walletState) return;
+    if (!walletState?.publicKey) return;
 
     setState((prev) => ({ ...prev, balancesLoading: true }));
 
@@ -328,8 +327,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const accountProfile = useAccountProfile(rpcRef.current, state.publicKey, state.activeNetworkId, open, state.assetBalances);
   const stakeFree = useStakeToFetch(rpcRef.current, state.publicKey, state.activeNetworkId, open, state.assetBalances);
 
+  const reachable = open && networkStatus === "ready";
+  const nodeWarning = useNetworkAccounts({
+    controller, network: JSON.stringify([state.activeNetworkId, state.rpcUrl]), hasAddress: state.publicKey !== undefined, watching: reachable, refresh
+  });
   const { upgrade, checkUpgrade } = useUpgrade({
-    controller, account: balanceOwner(state), address: state.publicKey, watching: open && networkStatus === "ready", refresh
+    controller, account: balanceOwner(state), address: state.publicKey, watching: reachable && state.publicKey !== undefined
   });
 
   const announceReceived = useCallback((received: ReceivedAmount[]) => {
@@ -363,6 +366,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         stakeToFetch: stakeFree,
         upgrade,
         checkUpgrade,
+        nodeWarning,
         refresh,
         refreshBalances,
         setContacts: setContactsFn,

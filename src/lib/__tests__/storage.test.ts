@@ -82,8 +82,8 @@ import { loadMissingAssetIcons } from "../asset-icons";
 
 describe("wallet state replacement", () => {
   let saved: string | null;
-  const initial = { publicKey: "initial" } as StoredWalletState;
-  const replacement = { publicKey: "replacement" } as StoredWalletState;
+  const wallet = (name: string) => ({ publicKey: "", encryptedPrivateKey: "", activeAccountIndex: 0, networkPresets: [], accounts: [{ index: 0, name, publicKey: name, encryptedPrivateKey: "cipher" }] }) as unknown as StoredWalletState;
+  const initial = wallet("initial"), replacement = wallet("replacement");
 
   beforeEach(() => {
     saved = JSON.stringify(initial);
@@ -146,7 +146,8 @@ describe("overlapping wallet changes", () => {
   let saved: string | null;
   const rule = { id: "rule", origin: "wc:a", methods: ["xian_sendCall"] } as unknown as XianDappPolicy;
   const wallet = {
-    publicKey: "account", activeNetworkId: "local", connectedOrigins: [],
+    publicKey: "", encryptedPrivateKey: "", activeAccountIndex: 0, accounts: [{ index: 0, name: "Account 1", publicKey: "account", encryptedPrivateKey: "cipher" }],
+    networkPresets: [], activeNetworkId: "local", connectedOrigins: [],
     trustedDappPolicies: [rule], watchedAssets: [{ contract: "currency" }, { contract: "con_gone" }]
   } as unknown as StoredWalletState;
 
@@ -183,13 +184,13 @@ describe("overlapping wallet changes", () => {
       return { logoUrl: "https://x.example/logo.png", logoSvg: null };
     });
     await removeTrustedDappPolicy("rule");
-    await updateWalletState((state) => ({ ...state, publicKey: "new account" }));
+    await updateWalletState((state) => ({ ...state, seedSource: "privateKey" }));
     answer();
     const result = await loading;
 
     expect(result).toEqual(await loadWalletState());
     expect(result).toMatchObject({
-      publicKey: "new account",
+      seedSource: "privateKey",
       trustedDappPolicies: [],
       watchedAssets: [{ contract: "currency", icon: "https://x.example/logo.png" }, { contract: "con_gone" }],
       assetNetworkStates: { local: { con_gone: { status: "not_found" } } },
@@ -218,7 +219,7 @@ describe("secure storage adapter", () => {
     let saved: string | null = null;
     mockAsyncStorage.getItem.mockImplementation(async () => saved);
     mockAsyncStorage.setItem.mockImplementation(async (...args: unknown[]) => { saved = String(args[1]); });
-    const stale = { publicKey: "a".repeat(64), walletEncryption: { salt: "salt", iterations: 600000 }, encryptedPrivateKey: "cipher" } as StoredWalletState;
+    const stale = { publicKey: "a".repeat(64), walletEncryption: { salt: "salt", iterations: 600000 }, encryptedPrivateKey: "cipher", networkPresets: [] } as unknown as StoredWalletState;
     await replaceWalletState(stale);
     await Promise.all([
       saveWalletState({ ...stale, encryptedAccountVault: "future-keys", accountVaultRevision: 1 }),
@@ -250,7 +251,6 @@ describe("secure storage adapter", () => {
   it("stores only a device-bound versioned unlocked session", async () => {
     const session = {
       version: 2 as const,
-      publicKey: "aa".repeat(32),
       sessionKey: "wrapped-session-key",
       expiresAt: Date.now() + 60_000,
     };
@@ -288,8 +288,7 @@ describe("secure storage adapter", () => {
   it("deletes malformed versioned sessions instead of partially restoring them", async () => {
     mockSecureStoreGetOnce(JSON.stringify({
       version: 2,
-      publicKey: "not-a-public-key",
-      sessionKey: "session-key",
+      sessionKey: 7,
       expiresAt: Date.now() + 60_000,
     }));
 

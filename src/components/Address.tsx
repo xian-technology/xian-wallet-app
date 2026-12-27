@@ -6,6 +6,8 @@ import { Icon } from "./Icon";
 import { AccountSeal } from "./Seal";
 import { Txt } from "./Txt";
 
+export const NO_ADDRESS = "No address on this network";
+
 export function shortAddress(address: string): string {
   return address.length > 18 ? `${address.slice(0, 8)}…${address.slice(-6)}` : address;
 }

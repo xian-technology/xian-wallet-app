@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { useNavigation } from "@react-navigation/native";
+import { upgradeNotice } from "@xian-tech/client";
 import { parseXianDappAction, type XianDappPolicyArgumentScope } from "@xian-tech/provider";
 
 import { AppDialog, type AppDialogProps } from "./AppDialog";
@@ -17,7 +18,7 @@ import type { WalletConnectVerification } from "../lib/walletconnect-policy";
 import {
   approveWalletConnectProposal,
   approveWalletConnectRequest,
-  onSiteNeedsNewKeys,
+  onSiteRefused,
   onSiteTransactionSettled,
   openWalletConnectLinks,
   rejectWalletConnectProposal,
@@ -285,7 +286,7 @@ function SignatureQuestion({ request, sync }: { request?: DappSessionRequest; sy
 
 /** The questions of apps about connections and signatures. They come up over every page. */
 export function AppRequests() {
-  const { showToast, refreshBalances, notifyActivityChanged } = useWallet();
+  const { showToast, refreshBalances, notifyActivityChanged, upgrade } = useWallet();
   const [{ proposals, requests, sessions }, sync] = useWalletConnect();
 
   useEffect(() => onSiteTransactionSettled(() => {
@@ -294,10 +295,11 @@ export function AppRequests() {
   }), [refreshBalances, notifyActivityChanged]);
 
   const navigation = useNavigation();
-  useEffect(() => onSiteNeedsNewKeys((reason) => {
+  const needsNewKeys = Boolean(upgrade && upgradeNotice(upgrade));
+  useEffect(() => onSiteRefused((reason) => {
     showToast(reason, "warning");
-    navigation.navigate("Protect");
-  }), [showToast, navigation]);
+    if (needsNewKeys) navigation.navigate("Protect");
+  }), [showToast, navigation, needsNewKeys]);
 
   useEffect(
     () => openWalletConnectLinks((error) => showToast(error instanceof Error ? error.message : String(error), "danger")),

@@ -1,6 +1,7 @@
 import React from "react";
 import { Text } from "react-native";
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
+import { ACCOUNT_TEXT } from "@xian-tech/client";
 import type { WalletUpgrade } from "../../lib/wallet-controller";
 
 const account = { publicKey: "ab".repeat(32), others: [] as string[] };
@@ -10,11 +11,11 @@ const open: Open = { ...account, state: "open", cost: "8.192", balance: "100", m
 const mockController = { saveUpgradeBackup: jest.fn(), confirmUpgradeBackup: jest.fn(), sendUpgrade: jest.fn() };
 const mockCheck = jest.fn(async () => null);
 const mockToast = jest.fn();
-let mockUpgrade: WalletUpgrade | null = null;
+let mockUpgrade: WalletUpgrade | null = null, mockMissing: string | undefined;
 jest.mock("../../lib/wallet-context", () => ({
   useWallet: () => ({
     upgrade: mockUpgrade, checkUpgrade: mockCheck, controller: mockController, showToast: mockToast,
-    state: { accounts: [{ index: 0, name: "Account 1", publicKey: "ab".repeat(32) }] }
+    state: { missingAddress: mockMissing, accounts: [{ index: 0, name: "Account 1", publicKey: "ab".repeat(32) }] }
   })
 }));
 const mockSaveFile = jest.fn(async (_name: string, _contents: string) => true);
@@ -24,7 +25,7 @@ jest.mock("../../lib/pick-wallet-backup", () => ({ pickWalletBackup: () => mockP
 const mockNavigate = jest.fn();
 jest.mock("@react-navigation/native", () => ({ ...jest.requireActual("@react-navigation/native"), useNavigation: () => ({ navigate: mockNavigate }) }));
 
-import { needsNewKeys } from "../../components/NeedsNewKeys";
+import { needsReadyAccount } from "../../components/NeedsReadyAccount";
 import { ProtectScreen } from "../ProtectScreen";
 
 const navigation = { navigate: mockNavigate, popToTop: jest.fn() };
@@ -104,7 +105,7 @@ it("uses no technical words", async () => {
 });
 
 it("puts the reason in place of a page that needs the new keys, and the page back afterwards", async () => {
-  const Page = needsNewKeys(() => <Text>the form</Text>);
+  const Page = needsReadyAccount(() => <Text>the form</Text>);
   mockUpgrade = open;
   const screen = await render(<Page />);
   expect(screen.queryByText("the form")).toBeNull();
@@ -115,6 +116,11 @@ it("puts the reason in place of a page that needs the new keys, and the page bac
     await act(async () => { await screen.rerender(<Page />); });
     expect(screen.getByText("the form")).toBeTruthy();
   }
+  mockMissing = ACCOUNT_TEXT.waiting;
+  await act(async () => { await screen.rerender(<Page />); });
+  expect(screen.queryByText("the form")).toBeNull();
+  expect(screen.getByText(ACCOUNT_TEXT.waiting)).toBeTruthy();
+  mockMissing = undefined;
   mockUpgrade = { ...account, state: "closed" };
   await act(async () => { await screen.rerender(<Page />); });
   expect(screen.queryByRole("button")).toBeNull();

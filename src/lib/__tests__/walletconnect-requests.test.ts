@@ -68,11 +68,7 @@ jest.mock(
   "@xian-tech/client",
   () => ({
     createXianMessageSigningPayload: jest.fn(() => "payload"),
-    Ed25519Signer: class {
-      signMessage() {
-        return "signature";
-      }
-    },
+    missingAddressText: jest.requireActual<typeof import("@xian-tech/client")>("@xian-tech/client").missingAddressText,
   }));
 jest.mock(
   "@xian-tech/provider",
@@ -100,7 +96,7 @@ jest.mock("../storage", () => ({
   upsertTrustedDappPolicy: jest.fn(async () => undefined),
 }));
 jest.mock("../wallet-controller", () => ({
-  reasonForNewKeys: jest.fn(async () => null),
+  reasonNotReady: jest.fn(async () => null),
   loadUnlockedWalletMaterial: jest.fn(async () => ({
     state: {
       publicKey: MOCK_ACCOUNT,
@@ -109,15 +105,17 @@ jest.mock("../wallet-controller", () => ({
       trustedDappPolicies: [],
     },
     privateKey: "11".repeat(32),
+    signer: { address: MOCK_ACCOUNT, signMessage: () => "signature" },
   })),
 }));
+const mockAssertMessages = jest.fn(async (_account: string) => undefined);
 jest.mock("../rpc-client", () => ({
   ChainMismatchError: (jest.requireActual("../rpc-client") as Record<string, unknown>).ChainMismatchError,
   XianRpcClient: class {
     async getChainId() {
       return MOCK_CHAIN_ID;
     }
-    async assertLegacyMessageSigning() {}
+    async assertLegacyMessageSigning(account: string) { return mockAssertMessages(account); }
     async signingChainId() {
       return mockSigningChainId();
     }
@@ -187,7 +185,7 @@ import {
   getWalletConnectState,
   endOrphanedSessions,
   initializeWalletConnect,
-  onSiteNeedsNewKeys,
+  onSiteRefused,
   onSiteTransactionSettled,
   openWalletConnectLinks,
   watchWalletConnectLinks,
@@ -627,6 +625,7 @@ describe("WalletConnect request resolution", () => {
     mockController.loadUnlockedWalletMaterial.mockImplementationOnce((async () => ({
       state: { ...WALLET_STATE, activeNetworkId: "net", networkPresets },
       privateKey: "11".repeat(32),
+      signer: { address: MOCK_ACCOUNT, signMessage: () => "signature" },
     })) as never);
     mockBroadcast.mockImplementation(async () => ({ txHash: "H", submitted: true, admission: "accepted", finalized: false }));
 
@@ -737,6 +736,10 @@ describe("WalletConnect request resolution", () => {
     expect(mockBroadcast).not.toHaveBeenCalled();
   });
 
+  async function waitForAnswer(): Promise<void> {
+    for (let i = 0; i < 20 && !mockRespondSessionRequest.mock.calls.length; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+
   function queuedRequest(id: number) {
     return getWalletConnectState().requests.find((request) => request.id === id);
   }
@@ -745,17 +748,44 @@ describe("WalletConnect request resolution", () => {
   // fails is answered with the failure and never queued for approval.
   it("answers for an account that needs new keys with the reason, and tells the app once per request", async () => {
     const reason = "This account needs new keys before it can send.", told = jest.fn();
-    mockController.reasonForNewKeys!.mockImplementationOnce(async () => reason);
+    mockController.reasonNotReady!.mockImplementationOnce(async () => reason);
     mockRespondSessionRequest.mockClear();
-    const stop = onSiteNeedsNewKeys(told);
+    const stop = onSiteRefused(told);
     await expect(queueSendCall()).rejects.toThrow("request was not queued");
     stop();
     expect(mockRespondSessionRequest).toHaveBeenCalledWith({ topic: "topic", response: expect.objectContaining({ error: expect.stringContaining(reason) }) });
     expect(told.mock.calls).toEqual([[reason]]);
-    mockController.reasonForNewKeys!.mockImplementationOnce(async () => reason);
+    mockController.reasonNotReady!.mockImplementationOnce(async () => reason);
     await expect(queueSendCall()).rejects.toThrow("request was not queued");
     expect(told).toHaveBeenCalledTimes(1);
     expect(await queueSendCall()).toBeGreaterThan(0);
+  });
+
+  it("refuses to sign a message before anybody is asked, for an account that can't", async () => {
+    const reason = "This account can't sign messages for sites yet. Sending works.", told = jest.fn();
+    mockAssertMessages.mockRejectedValueOnce(new Error(reason));
+    mockRespondSessionRequest.mockClear();
+    const stop = onSiteRefused(told);
+    mockHandlers.get("session_request")!({ id: 9_001, topic: "topic", params: { chainId: `xian:${MOCK_CHAIN_ID}`, request: { method: "xian_signMessage", params: [{ message: "hello" }] } } });
+    await waitForAnswer();
+    stop();
+    expect(mockRespondSessionRequest).toHaveBeenCalledWith({ topic: "topic", response: expect.objectContaining({ id: 9_001, error: reason }) });
+    expect(told).toHaveBeenCalledWith(reason);
+    expect(getWalletConnectState().requests.some(({ id }) => id === 9_001)).toBe(false);
+  });
+
+  it("connects no app while the account has no address, and tells why", async () => {
+    const told = jest.fn(), stop = onSiteRefused(told);
+    mockStorage.loadWalletState!.mockImplementationOnce((async () => ({ ...WALLET_STATE, publicKey: "" })) as never);
+    mockPolicy.buildXianApprovedNamespaces!.mockClear();
+    mockRejectSession.mockClear();
+    mockHandlers.get("session_proposal")!({ id: 9_002, params: { proposer: { metadata: { name: "Dapp" } } } });
+    for (let i = 0; i < 20 && !mockRejectSession.mock.calls.length; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+    stop();
+    expect(mockRejectSession).toHaveBeenCalledWith(expect.objectContaining({ id: 9_002 }));
+    expect(told).toHaveBeenCalledWith(expect.stringContaining("as soon as the wallet has reached the network once"));
+    expect(mockPolicy.buildXianApprovedNamespaces).not.toHaveBeenCalled();
+    expect(getWalletConnectState().proposals.some(({ id }) => id === 9_002)).toBe(false);
   });
 
   it.each(["pay", "cancel_payout"])("reads what dao.%s is about and offers no rule for it", async (fn) => {

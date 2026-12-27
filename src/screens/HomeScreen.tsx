@@ -7,6 +7,7 @@ import { Empty } from "../components/Banner";
 import { TextButton } from "../components/Button";
 import { FoundTokens } from "../components/FoundTokens";
 import { Icon, type IconName } from "../components/Icon";
+import { MissingAddress } from "../components/MissingAddress";
 import { Enter } from "../components/motion";
 import { Group, Row, RowIcon } from "../components/Row";
 import { Screen } from "../components/Screen";
@@ -72,7 +73,7 @@ function ActionTile({ icon, label, showLabel, onPress, blocked }: ActionTileProp
 }
 
 export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
-  const { state, prefs, networkStatus, accountProfile, upgrade, stakeToFetch, checkNetwork, refresh, refreshBalances, showToast } = useWallet();
+  const { state, prefs, networkStatus, accountProfile, upgrade, stakeToFetch, nodeWarning, checkNetwork, refresh, refreshBalances, showToast } = useWallet();
   const colors = useColors();
   const styles = useStyles();
   const dex = useDexAvailability();
@@ -116,7 +117,7 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
       <ActionTile icon="shield" label="Private" showLabel={showLabel} onPress={() => navigation.navigate("PrivatePayments", { section: "manage" })} />
     </View>
   );
-  const notice = NETWORK_NOTICES[networkStatus];
+  const notice = NETWORK_NOTICES[networkStatus] ?? (nodeWarning && { title: "This node gives odd answers", note: nodeWarning, noteLines: 4 });
   const oldAccount = upgrade && upgradeNotice(upgrade);
   const actionsAtBottom = prefs.quickActionsPosition === "bottom";
 
@@ -141,10 +142,12 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
             <Amount kind="hero" {...amount} />
           </Pressable>
         </Enter>
-        <AddressChip address={state.publicKey ?? ""} profile={accountProfile} onPress={() => navigation.navigate("Receive")} />
+        {state.publicKey && <AddressChip address={state.publicKey} profile={accountProfile} onPress={() => navigation.navigate("Receive")} />}
       </View>
 
       {!actionsAtBottom && actions}
+
+      {state.missingAddress && <MissingAddress text={state.missingAddress} />}
 
       {notice && (
         <Group tone="warningSoft">

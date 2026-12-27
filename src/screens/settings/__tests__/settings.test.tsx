@@ -15,7 +15,7 @@ import { RemoveWalletScreen } from "../RemoveWalletScreen";
 import { PrivateKeyScreen, RecoveryPhraseScreen } from "../SecretScreens";
 
 const mockUseWallet = jest.fn();
-const mockGoBack = jest.fn();
+const mockGoBack = jest.fn(), mockNavigate = jest.fn();
 const mockBiometrics = jest.fn();
 const mockUpdateWalletState = jest.fn();
 
@@ -27,7 +27,7 @@ jest.mock("../../../lib/storage", () => ({ updateWalletState: (update: unknown) 
 jest.mock("@react-navigation/native", () => ({
   ...jest.requireActual("@react-navigation/native"),
   useFocusEffect: () => undefined,
-  useNavigation: () => ({ goBack: mockGoBack })
+  useNavigation: () => ({ goBack: mockGoBack, navigate: mockNavigate })
 }));
 
 const alice = { index: 0, publicKey: "a".repeat(64), name: "Alice" };
@@ -39,7 +39,7 @@ const controller = {
   switchAccount: jest.fn(async () => undefined),
   renameAccount: jest.fn(async () => undefined),
   removeAccount: jest.fn(async () => undefined),
-  addAccount: jest.fn(async () => undefined),
+  addAccount: jest.fn(async (): Promise<{ mnemonic?: string }> => ({})),
   lock: jest.fn(async () => undefined),
   removeWallet: jest.fn(async () => undefined),
   revealMnemonic: jest.fn(),
@@ -62,7 +62,7 @@ const route = (params?: object) => ({ params }) as never;
 function wallet(state: object = {}, prefs: object = {}) {
   mockUseWallet.mockReturnValue({
     state: {
-      accounts: [alice, bob], activeAccountIndex: 0, seedSource: "mnemonic", contacts: [],
+      accounts: [alice, bob], activeAccountIndex: 0, publicKey: alice.publicKey, hasPrivateKey: true, seedSource: "mnemonic", contacts: [],
       networkPresets: [local, team], activeNetworkId: "local", activeNetworkName: "Local node",
       dashboardUrl: "http://127.0.0.1:8080/", ...state
     },
@@ -86,6 +86,12 @@ describe("the settings root", () => {
     const screen = await render(<SettingsScreen navigation={nav} route={route()} />);
     await fireEvent.press(screen.getByText(row));
     expect(navigation.navigate).toHaveBeenCalledWith(page);
+  });
+
+  it("offers no private key for an account that has none", async () => {
+    wallet({ hasPrivateKey: false });
+    const screen = await render(<SettingsScreen navigation={nav} route={route()} />);
+    expect(screen.queryByText("Private key")).toBeNull();
   });
 
   it("shows what is set beside each row", async () => {
@@ -150,7 +156,7 @@ describe("accounts", () => {
     await fireEvent.press(screen.getByText("Alice"));
     expect(controller.switchAccount).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByText("Bob"));
-    await waitFor(() => expect(controller.switchAccount).toHaveBeenCalledWith(1));
+    await waitFor(() => expect(controller.switchAccount).toHaveBeenCalledWith(1, bob.publicKey));
   });
 
   it("renames, adds and removes, but never removes the first account", async () => {
@@ -168,10 +174,26 @@ describe("accounts", () => {
     await waitFor(() => expect(controller.removeAccount).toHaveBeenCalledWith(1));
   });
 
-  it("adds no account to a wallet made from one key", async () => {
+  it("adds an account to a wallet made from one key, and asks to save its new phrase", async () => {
     wallet({ seedSource: "privateKey", accounts: [alice] });
+    controller.addAccount.mockResolvedValueOnce({ mnemonic: "alpha beta gamma" });
     const screen = await render(<AccountsScreen />);
-    expect(screen.queryByText("Add account")).toBeNull();
+    await fireEvent.press(screen.getByText("Add account"));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith("RecoveryPhrase"));
+    expect(updatePrefs).toHaveBeenCalledWith({ phraseUnsaved: true });
+  });
+
+  it("lists both addresses of an account, and says where one has none", async () => {
+    const renewed = { index: 0, name: "Alice (new)", publicKey: "cc".repeat(32) };
+    wallet({ accounts: [alice, renewed, { index: 1, name: "Bob" }], publicKey: renewed.publicKey });
+    const screen = await render(<AccountsScreen />);
+    expect(screen.getByText("No address on this network")).toBeTruthy();
+    // Name and removal belong to the account, not to one address of it.
+    expect(screen.queryByLabelText("Rename Alice (new)")).toBeNull();
+    await fireEvent.press(screen.getByText("Alice (new)"));
+    expect(controller.switchAccount).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByText("Alice"));
+    await waitFor(() => expect(controller.switchAccount).toHaveBeenCalledWith(0, alice.publicKey));
   });
 });
 
@@ -369,7 +391,7 @@ it("reminds of an unsaved phrase before the wallet is removed", async () => {
   wallet({}, { phraseUnsaved: true });
   const screen = await render(<RemoveWalletScreen navigation={nav} route={route()} />);
   // The phrase knows neither: importing it alone left both behind.
-  expect(screen.getByText(/except for hybrid accounts and private XIAN/)).toBeTruthy();
+  expect(screen.getByText(/except for accounts whose keys you changed and private XIAN/)).toBeTruthy();
   await fireEvent.press(screen.getByText("Save it now"));
   expect(navigation.replace).toHaveBeenCalledWith("RecoveryPhrase");
   expect(controller.removeWallet).not.toHaveBeenCalled();

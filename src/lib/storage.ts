@@ -1,5 +1,5 @@
 import type {StoredPrivateProfile} from "@xian-tech/client/matrict-product";
-import type { StoredWalletAccount } from "@xian-tech/client";
+import { withShownAddress, type StoredWalletAccount, type WalletAccounts } from "@xian-tech/client";
 import { NewerWalletDataError } from "./newer-wallet";
 import { OperationQueue } from "./operation-queue";
 /**
@@ -71,15 +71,19 @@ export interface StoredWalletState {
   privateRevision?:number;
   encryptedAccountVault?: string;
   accountVaultRevision?: number;
+  /** The address in use on the active network, or "" while the account has none there. */
   publicKey: string;
+  /** The secret of that address. The password is checked with the keys in `accounts`. */
   encryptedPrivateKey: string;
   encryptedMnemonic?: string;
   walletEncryption: StoredWalletEncryption;
   seedSource: "privateKey" | "mnemonic";
   mnemonicWordCount?: number;
   accounts?: StoredWalletAccount[];
-  /** The networks on which the old accounts of the phrase were looked for. */
-  searchedChainIds?: string[];
+  /** What the wallet learned about chains and their addresses, see `WalletAccounts`. */
+  knownChains?: WalletAccounts["knownChains"];
+  lastChains?: WalletAccounts["lastChains"];
+  phraseIsNew?: boolean;
   activeAccountIndex?: number;
   rpcUrl: string;
   dashboardUrl?: string;
@@ -94,6 +98,8 @@ export interface StoredWalletState {
     dollarToken?: string;
     allowInsecureHttp?: boolean;
     builtin?: boolean;
+    /** Stated by whoever adds the network: only new accounts work there, whatever a node says. */
+    strictAccounts?: boolean;
   }>;
   watchedAssets: Array<{
     contract: string;
@@ -112,13 +118,11 @@ export interface StoredWalletState {
 
 export interface StoredUnlockedSession {
   version: 2;
-  publicKey: string;
   sessionKey: string;
   expiresAt: number;
 }
 
 export interface StoredBiometricSessionKey {
-  publicKey: string;
   sessionKey: string;
   enabledAt: number;
 }
@@ -142,6 +146,14 @@ export interface StoredDexAvailability {
 const WALLET_STATE_VERSION = 1;
 
 // Wallet state
+
+/** The address in use always follows from what is known about the network, also in wallets of earlier versions. */
+function inUse(state: StoredWalletState): StoredWalletState {
+  const { publicKey, encryptedPrivateKey } = state;
+  return withShownAddress(state.accounts?.length ? state
+    : { ...state, accounts: [{ index: 0, name: "Account 1", publicKey, encryptedPrivateKey }] });
+}
+
 export async function loadWalletState(): Promise<StoredWalletState | null> {
   const raw = await AsyncStorage.getItem(WALLET_STATE_KEY);
   if (!raw) return null;
@@ -153,7 +165,7 @@ export async function loadWalletState(): Promise<StoredWalletState | null> {
   }
   const versions = [state?.version, state?.walletEncryption?.version].map((version) => Number(version ?? 1));
   if (!versions.every((version) => version <= WALLET_STATE_VERSION)) throw new NewerWalletDataError();
-  return state;
+  return state && inUse(state);
 }
 
 const walletStateWrites = new OperationQueue();
@@ -186,7 +198,7 @@ export async function updateWalletState(
   return walletStateWrites.run(async () => {
     const current = await loadWalletState();
     if (!current) return null;
-    const next = update(current);
+    const next = inUse(update(current));
     await AsyncStorage.setItem(WALLET_STATE_KEY, JSON.stringify(next));
     return next;
   });
@@ -302,8 +314,6 @@ function normalizeUnlockedSession(value: unknown): StoredUnlockedSession | null 
   const record = value as Record<string, unknown>;
   if (
     record.version !== 2 ||
-    typeof record.publicKey !== "string" ||
-    !/^[0-9a-f]{64}$/i.test(record.publicKey) ||
     typeof record.sessionKey !== "string" ||
     record.sessionKey.length === 0 ||
     typeof record.expiresAt !== "number" ||
@@ -313,7 +323,6 @@ function normalizeUnlockedSession(value: unknown): StoredUnlockedSession | null 
   }
   return {
     version: 2,
-    publicKey: record.publicKey.toLowerCase(),
     sessionKey: record.sessionKey,
     expiresAt: record.expiresAt,
   };

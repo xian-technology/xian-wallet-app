@@ -5,6 +5,7 @@ import * as Clipboard from "expo-clipboard";
 import QRCode from "react-native-qrcode-svg";
 import { TransportError } from "@xian-tech/client";
 import { AddressBlock } from "../components/Address";
+import { MissingAddress } from "../components/MissingAddress";
 import { Banner, Empty } from "../components/Banner";
 import { Button } from "../components/Button";
 import { Enter } from "../components/motion";
@@ -87,6 +88,7 @@ export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
     </Group>
   );
 
+  if (state.unlocked && state.missingAddress) return <Screen><MissingAddress text={state.missingAddress} /></Screen>;
   if (!address) {
     return (
       <Screen>
@@ -123,7 +125,7 @@ export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
       </Enter>
       {!confirmed && (
         <Banner tone="warning">
-          The network cannot be reached, so your address is not checked. Check it again before you get paid if you changed its keys on another device, or if this network requires hybrid accounts.
+          The network cannot be reached, so your address is not checked. Check it again before you get paid if you changed its keys on another device.
         </Banner>
       )}
       {more(true)}

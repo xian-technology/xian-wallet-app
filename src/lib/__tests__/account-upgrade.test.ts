@@ -1,16 +1,18 @@
 import { mnemonicToSeedSync } from "@scure/bip39";
-import { XianClient, createAccountMaster, oldPhraseKeys, prepareTransaction, publicKeyFromPrivateKey, type XianSignedTransaction } from "@xian-tech/client";
+import { ACCOUNT_TEXT, XianAccount, XianClient, createAccountMaster, missingAddressText, oldPhraseKeys, prepareTransaction, privateKeyAccount, shownAccounts, publicKeyFromPrivateKey, TransportError, type XianSignedTransaction } from "@xian-tech/client";
 
 import type { StoredUnlockedSession, StoredWalletState } from "../storage";
 import type { WalletBackup } from "../wallet-backup";
-import { createWalletController, loadUnlockedWalletMaterial, reasonForNewKeys, signWalletTransaction } from "../wallet-controller";
+import { createWalletController, loadUnlockedWalletMaterial, mobileAccountVault, reasonNotReady, signWalletTransaction } from "../wallet-controller";
 
 const mockDevice: { state: StoredWalletState | null; session: StoredUnlockedSession | null } = { state: null, session: null };
 jest.mock("../storage", () => {
+  // As the real storage does: what is stored always has the address in use on the active network.
+  const { withShownAddress: inUse } = jest.requireActual<typeof import("@xian-tech/client")>("@xian-tech/client");
   const store = {
     loadState: async () => structuredClone(mockDevice.state),
     saveState: async (state: StoredWalletState) => { mockDevice.state = structuredClone(state); },
-    replaceState: async (state: StoredWalletState) => { mockDevice.state = structuredClone(state); },
+    replaceState: async (state: StoredWalletState) => { mockDevice.state = structuredClone(inUse(state)); },
     clearState: async () => { mockDevice.state = null; },
     loadUnlockedSession: async () => mockDevice.session,
     saveUnlockedSession: async (session: StoredUnlockedSession) => { mockDevice.session = session; },
@@ -19,7 +21,7 @@ jest.mock("../storage", () => {
   };
   return {
     createMobileStore: () => store,
-    updateWalletState: async (update: (state: StoredWalletState) => StoredWalletState) => (mockDevice.state = structuredClone(update(mockDevice.state!)))
+    updateWalletState: async (update: (state: StoredWalletState) => StoredWalletState) => (mockDevice.state = structuredClone(inUse(update(mockDevice.state!))))
   };
 });
 jest.mock("../preferences", () => ({ loadPreferences: async () => ({ autoLockMinutes: null }) }));
@@ -56,11 +58,16 @@ class Network {
   sent: XianSignedTransaction[] = [];
   answer: () => object = () => ({ submitted: true, admission: "accepted", finalized: false });
   asked: string[] = [];
+  chain = "strict-test";
+  down = false;
 
   constructor() {
     mockDevice.state = mockDevice.session = null;
     const { prototype } = XianClient;
-    jest.spyOn(prototype, "getChainId").mockImplementation(async () => "strict-test");
+    jest.spyOn(prototype, "getChainId").mockImplementation(async () => {
+      if (this.down) throw new TransportError("offline");
+      return this.chain;
+    });
     jest.spyOn(prototype, "getNonce").mockImplementation(async () => 0);
     jest.spyOn(prototype, "getState").mockImplementation(async (contract, variable, [key = ""] = []) => {
       this.asked.push(`${contract}.${variable}`);
@@ -68,7 +75,7 @@ class Network {
         case "_accounts.policy": return this.policy;
         case "_accounts.legacy": return this.listed.has(key) ? true : null;
         case "_accounts.records": return this.records.get(key) ?? null;
-        case "currency.balances": return { __fixed__: "100" };
+        case "currency.balances": return this.listed.has(key) || key === ADDRESS ? { __fixed__: "100" } : null;
         case "chi_cost.S": return 500;
         default: return null;
       }
@@ -91,6 +98,7 @@ const app = () => createWalletController();
 async function imported(input: { privateKey?: string; mnemonic?: string } = { privateKey: KEY }): Promise<Network> {
   const network = new Network();
   await app().createWallet({ password: PASSWORD, ...input });
+  await app().meetNetwork();
   return network;
 }
 async function saveBackup(): Promise<WalletBackup> {
@@ -101,7 +109,7 @@ async function saveBackup(): Promise<WalletBackup> {
 async function pay() {
   const { privateKey, state } = (await loadUnlockedWalletMaterial())!;
   return signWalletTransaction(new XianClient({ rpcUrl: state.rpcUrl }), privateKey, {
-    payload: { sender: state.publicKey, chain_id: "strict-test", contract: "currency", function: "transfer", kwargs: { to: "x", amount: 1 }, nonce: 0, chi_supplied: 100 }
+    payload: { sender: state.publicKey, chain_id: (await XianClient.prototype.getChainId()), contract: "currency", function: "transfer", kwargs: { to: "x", amount: 1 }, nonce: 0, chi_supplied: 100 }
   });
 }
 
@@ -112,7 +120,7 @@ describe("the way of an old account to its new keys on the phone", () => {
     const network = await imported({ privateKey: `0x${KEY.toUpperCase()}${ADDRESS}` });
     expect(await app().getUpgrade()).toEqual({ publicKey: ADDRESS, others: [], state: "open", cost: "8.192", balance: "100", missing: null, left: "91.808", keys: "none" });
     await expect(pay()).rejects.toThrow(/needs new keys before it can send/);
-    expect(await reasonForNewKeys()).toMatch(/needs new keys before it can send/);
+    expect(await reasonNotReady()).toMatch(/needs new keys before it can send/);
     await expect(app().sendUpgrade("8.192")).rejects.toMatchObject({ code: "backup_missing" });
     const file = await saveBackup();
     expect(network.sent).toEqual([]);
@@ -123,10 +131,11 @@ describe("the way of an old account to its new keys on the phone", () => {
     await wallet.lock();
     await wallet.unlock(PASSWORD);
     expect((await pay()).metadata.tx_format).toBe("xian_account_v2");
-    expect(await reasonForNewKeys()).toBeNull();
+    expect(await reasonNotReady()).toBeNull();
 
     mockDevice.state = mockDevice.session = null;
     await app().importWalletBackup(file, FILE_PASSWORD);
+    await app().meetNetwork();
     expect(await app().getUpgrade()).toMatchObject({ publicKey: ADDRESS, state: "done" });
     expect((await pay()).metadata.tx_format).toBe("xian_account_v2");
   }, 60_000);
@@ -155,10 +164,14 @@ describe("the way of an old account to its new keys on the phone", () => {
     network.listed = new Set([june, python].map(publicKeyFromPrivateKey));
     const wallet = app();
     await wallet.createWallet({ password: PASSWORD, mnemonic: PHRASE });
+    expect(await wallet.meetNetwork()).toEqual({ changed: true, contradiction: false });
+    await wallet.meetNetwork();
+    expect(await wallet.meetNetwork()).toEqual({ changed: false, contradiction: false });
     expect(await wallet.getUpgrade()).toMatchObject({ publicKey: publicKeyFromPrivateKey(june), state: "open", others: ["Account 3"] });
     expect(await loadUnlockedWalletMaterial()).toMatchObject({ privateKey: june, state: { activeAccountIndex: 1 } });
     network.asked = [];
     await wallet.removeAccount(2);
+    await app().meetNetwork();
     expect((await app().getUpgrade()).others).toEqual([]);
     expect(network.asked.filter((read) => read === "_accounts.legacy").length).toBeLessThan(5);
   }, 60_000);
@@ -168,10 +181,12 @@ describe("the way of an old account to its new keys on the phone", () => {
     network.listed = new Set([phraseKey(0, 0), phraseKey(1, 0)].map(publicKeyFromPrivateKey));
     network.policy = null;
     await app().createWallet({ password: PASSWORD, mnemonic: PHRASE });
+    await app().meetNetwork();
     await app().addAccount();
     expect(await app().getUpgrade()).toEqual({ publicKey: publicKeyFromPrivateKey(phraseKey(1, 0)), others: [], state: "none" });
     expect(network.asked).not.toContain("_accounts.legacy");
     network.policy = policy;
+    await app().meetNetwork();
     expect(await app().getUpgrade()).toMatchObject({ publicKey: publicKeyFromPrivateKey(phraseKey(1, 0)), others: ["Account 1"] });
   }, 60_000);
 
@@ -189,9 +204,9 @@ describe("the way of an old account to its new keys on the phone", () => {
 
   it("changes nothing on a network without the list, and says other errors as they are", async () => {
     const network = await imported();
-    network.policy = null;
+    network.policy = mockDevice.state!.knownChains = null as never;
     expect((await pay()).metadata).toEqual({ signature: expect.any(String) });
-    expect(await reasonForNewKeys()).toBeNull();
+    expect(await reasonNotReady()).toBeNull();
     network.policy = { version: 1, enrollment_open: true, transition_chi: 1000 };
     network.records.set(ADDRESS, createAccountMaster("strict-test", ADDRESS, 0, "77".repeat(32), 1).record);
     await expect(pay()).rejects.toThrow(/hybrid keys unavailable/);
@@ -200,7 +215,6 @@ describe("the way of an old account to its new keys on the phone", () => {
   it("does not make a second set of keys on the page for account keys", async () => {
     await imported();
     await expect(app().accountSecurity({ action: "begin", operation: "enroll" })).rejects.toThrow(/Protect your account/);
-    expect(await app().accountSecurity({ action: "begin", operation: "create" })).toMatchObject({ ready: false });
   }, 30_000);
 
   it("does nothing for a locked wallet or with a short password", async () => {
@@ -208,7 +222,7 @@ describe("the way of an old account to its new keys on the phone", () => {
     await expect(app().saveUpgradeBackup("short")).rejects.toThrow(/12 characters/);
     await app().lock();
     await expect(app().getUpgrade()).rejects.toThrow(/locked/);
-    expect(await reasonForNewKeys()).toBeNull();
+    expect(await reasonNotReady()).toBeNull();
   });
 
   it("changes the keys from the saved file later, and recovers the account with it on an empty phone", async () => {
@@ -237,6 +251,7 @@ describe("the way of an old account to its new keys on the phone", () => {
     const empty = new Network();
     empty.records = new Map(upgraded);
     await app().createWallet({ password: PASSWORD });
+    await app().meetNetwork();
     await expect(app().accountSecurity({ action: "begin", operation: "rotate", file, password: FILE_PASSWORD })).rejects.toThrow("backup belongs to another account");
     await newKeys("recover");
     expect(empty.sent.at(-1)!.payload).toMatchObject({ sender: ADDRESS, function: "recover" });
@@ -249,4 +264,146 @@ describe("the way of an old account to its new keys on the phone", () => {
     await app().accountSecurity({ action: "restore", file, password: FILE_PASSWORD });
     expect((await pay()).metadata.tx_format).toBe("xian_account_v2");
   }, 60_000);
+});
+
+const NEW = (number: number, phrase = PHRASE) => XianAccount.fromPhrase(phrase, number).address;
+const OLD = (number: number) => publicKeyFromPrivateKey(phraseKey(number, 0));
+/** What the phone shows: the addresses in the list, the one in use and why there is none. */
+const shown = () => {
+  const state = mockDevice.state!;
+  return { publicKey: state.publicKey, missing: missingAddressText(state), list: shownAccounts(state).map(({ name, publicKey }) => [name, publicKey]) };
+};
+
+describe("a new account on the phone", () => {
+  let network: Network;
+  beforeEach(() => { network = new Network(); network.listed.clear(); });
+
+  it("has its address after the first contact, sends like any other, and comes back from twelve words", async () => {
+    const { mnemonic } = await app().createWallet({ password: PASSWORD });
+    expect(mnemonic!.split(" ")).toHaveLength(12);
+    expect(shown()).toEqual({ publicKey: "", missing: ACCOUNT_TEXT.waiting, list: [["Account 1", undefined]] });
+    expect(await loadUnlockedWalletMaterial()).toMatchObject({ privateKey: "", signer: null });
+    expect(await reasonNotReady()).toBe(ACCOUNT_TEXT.waiting);
+    await expect(app().accountSecurity({ action: "receive" })).rejects.toThrow(ACCOUNT_TEXT.waiting);
+    await expect(app().getUpgrade()).rejects.toThrow(ACCOUNT_TEXT.waiting);
+
+    await app().meetNetwork();
+    expect(shown()).toEqual({ publicKey: NEW(0, mnemonic), missing: null, list: [["Account 1", NEW(0, mnemonic)]] });
+    expect(await app().getUpgrade()).toMatchObject({ state: "done" });
+    expect(await app().accountSecurity({ action: "receive" })).toBe(NEW(0, mnemonic));
+    const opening = await pay();
+    expect(opening).toMatchObject({ payload: { sender: NEW(0, mnemonic), function: "transfer" }, metadata: { auth: { scheme: "xian_account_opening_v1" } } });
+
+    mockDevice.state = mockDevice.session = null;
+    await app().createWallet({ password: PASSWORD, mnemonic });
+    await app().meetNetwork();
+    expect(shown().publicKey).toBe(NEW(0, mnemonic));
+    // Its keys are on the chain by now, so the next transaction does not bring them again.
+    network.records.set(NEW(0, mnemonic), XianAccount.fromPhrase(mnemonic!, 0).record);
+    expect((await pay()).metadata.auth).not.toHaveProperty("scheme", "xian_account_opening_v1");
+  }, 60_000);
+
+  it("keeps its address without a node and against one that lies, and refuses to sign for that one", async () => {
+    await app().createWallet({ password: PASSWORD, mnemonic: PHRASE });
+    await app().meetNetwork();
+    network.down = true;
+    await expect(app().meetNetwork()).rejects.toThrow("offline");
+    const wallet = app();
+    await wallet.lock();
+    await wallet.unlock(PASSWORD);
+    expect(shown().publicKey).toBe(NEW(0));
+    network.down = false;
+    network.policy = null;
+    expect(await app().meetNetwork()).toEqual({ changed: false, contradiction: true });
+    expect(shown().publicKey).toBe(NEW(0));
+    expect(await app().accountSecurity({ action: "receive" })).toBe(NEW(0));
+    expect(await reasonNotReady()).toBe(ACCOUNT_TEXT.contradiction);
+    await expect(pay()).rejects.toThrow(ACCOUNT_TEXT.contradiction);
+    network.policy = { version: 2, transition_chi: 4096, enrollment_open: false };
+    expect(await app().meetNetwork()).toEqual({ changed: false, contradiction: false });
+    expect(await reasonNotReady()).toBeNull();
+    expect((await pay()).payload.sender).toBe(NEW(0));
+  }, 60_000);
+
+  it("follows the network, also when another chain answers", async () => {
+    await app().createWallet({ password: PASSWORD, mnemonic: PHRASE });
+    await app().meetNetwork();
+    network.chain = "old-test";
+    network.policy = null;
+    await app().meetNetwork();
+    expect(shown().publicKey).toBe(OLD(0));
+    expect((await pay()).metadata).toEqual({ signature: expect.any(String) });
+    network.chain = "strict-test";
+    network.policy = { version: 2, transition_chi: 4096 };
+    await app().meetNetwork();
+    expect(shown().publicKey).toBe(NEW(0));
+  }, 60_000);
+
+  it("is added with one tap, is ready at once, and can be left and removed", async () => {
+    await app().createWallet({ password: PASSWORD, mnemonic: PHRASE });
+    await app().meetNetwork();
+    network.down = true;
+    expect(await app().addAccount()).toEqual({ mnemonic: undefined });
+    expect(shown()).toMatchObject({ publicKey: NEW(1), list: [["Account 1", NEW(0)], ["Account 2", NEW(1)]] });
+    network.down = false;
+    expect((await pay()).payload.sender).toBe(NEW(1));
+    await app().switchAccount(0);
+    expect((await pay()).payload.sender).toBe(NEW(0));
+    await app().switchAccount(1);
+    await app().removeAccount(1);
+    expect(shown().publicKey).toBe(NEW(0));
+  }, 60_000);
+
+  it("gives a wallet with a key that is of no use here a phrase and an account", async () => {
+    await app().createWallet({ password: PASSWORD, privateKey: KEY });
+    await app().meetNetwork();
+    expect(shown()).toEqual({ publicKey: "", missing: ACCOUNT_TEXT.none, list: [["Account 1", undefined]] });
+    const { mnemonic } = await app().addAccount();
+    expect(shown().publicKey).toBe(NEW(0, mnemonic));
+    expect(await app().revealMnemonic(PASSWORD)).toBe(mnemonic);
+    expect(mockDevice.state!.seedSource).toBe("mnemonic");
+    // The key is still there for the networks where it works.
+    network.policy = null;
+    network.chain = "old-test";
+    await app().meetNetwork();
+    await app().switchAccount(0);
+    expect(shown().publicKey).toBe(ADDRESS);
+    expect(await app().revealPrivateKey(PASSWORD)).toBe(KEY);
+  }, 60_000);
+
+  it("has no private key to show, and is in the backup file", async () => {
+    await app().createWallet({ password: PASSWORD, mnemonic: PHRASE });
+    await app().meetNetwork();
+    await app().addAccount();
+    expect(privateKeyAccount(mockDevice.state!)).toBeNull();
+    await expect(app().revealPrivateKey(PASSWORD)).rejects.toThrow(/has no private key/);
+    const file = await app().exportWallet(FILE_PASSWORD);
+    mockDevice.state = mockDevice.session = null;
+    await app().importWalletBackup(file, FILE_PASSWORD);
+    expect(shown().publicKey).toBe("");
+    network.asked = [];
+    await app().meetNetwork();
+    // The file knows the network, so nothing is looked for a second time.
+    expect(network.asked).not.toContain("currency.balances");
+    expect(shown()).toMatchObject({ publicKey: NEW(1), list: [["Account 1", NEW(0)], ["Account 2", NEW(1)]] });
+  }, 60_000);
+
+  it("is found in a wallet of an earlier version, whose session is still open", async () => {
+    await app().createWallet({ password: PASSWORD, mnemonic: PHRASE });
+    const { state, session } = mockDevice, [account] = state!.accounts!;
+    const { newAccount: _, ...old } = account!;
+    mockDevice.state = { ...state!, publicKey: old.publicKey, encryptedPrivateKey: old.encryptedPrivateKey, accounts: [old], phraseIsNew: undefined };
+    mockDevice.session = { ...session!, publicKey: old.publicKey } as StoredUnlockedSession;
+    await app().meetNetwork();
+    expect(shown().publicKey).toBe(NEW(0));
+    expect((await pay()).payload.sender).toBe(NEW(0));
+  }, 60_000);
+
+  it("can't sign messages for sites yet", async () => {
+    await app().createWallet({ password: PASSWORD, mnemonic: PHRASE });
+    await app().meetNetwork();
+    const material = (await loadUnlockedWalletMaterial())!;
+    await expect(mobileAccountVault(material, new XianClient({ rpcUrl: material.state.rpcUrl })).assertLegacyMessageSigning(NEW(0)))
+      .rejects.toThrow("This account can't sign messages for sites yet. Sending works.");
+  }, 30_000);
 });

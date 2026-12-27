@@ -1,6 +1,7 @@
 import React from "react";
 import { act, fireEvent, render } from "@testing-library/react-native";
 import { Text } from "react-native";
+import { ACCOUNT_TEXT } from "@xian-tech/client";
 import { NewerWalletDataError } from "../newer-wallet";
 import { WalletProvider, useWallet } from "../wallet-context";
 
@@ -8,7 +9,7 @@ const START = 1_800_000_000_000;
 const mockExtend = jest.fn(async (): Promise<number | null> => Date.now() + 300_000);
 
 jest.mock("../wallet-controller", () => ({
-  createWalletController: () => ({}),
+  createWalletController: () => ({ meetNetwork: async () => ({ changed: false, contradiction: false }) }),
   extendUnlockedSession: () => mockExtend(),
   loadUnlockedWalletMaterial: async () => mockSession
 }));
@@ -129,6 +130,16 @@ describe("what belongs to one network and account", () => {
     await act(async () => { await wallet.refresh(); void wallet.refreshBalances(); });
   };
   const xian = () => wallet.state.assetBalances.currency;
+
+  it("asks for no balance while the account has no address, and says why", async () => {
+    node("a");
+    mockWallet = { ...on("a", ""), activeAccountIndex: 0, accounts: [{ index: 0, name: "Account 1", publicKey: "alice", encryptedPrivateKey: "x" }] };
+    await render(<WalletProvider><Page /></WalletProvider>);
+    await wait(0);
+    await act(async () => { await wallet.refreshBalances(); });
+    expect(mockNodes.a!.getMultipleBalanceResults).not.toHaveBeenCalled();
+    expect(wallet.state).toMatchObject({ publicKey: undefined, missingAddress: ACCOUNT_TEXT.waiting, accounts: [{ index: 0, name: "Account 1" }], balancesLoading: false });
+  });
 
   it.each([
     ["network", on("b")],

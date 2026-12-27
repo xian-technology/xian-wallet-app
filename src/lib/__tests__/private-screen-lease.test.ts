@@ -32,7 +32,7 @@ let mockStored: Record<string, unknown> = wallet;
 let mockMeanwhile: Record<string, unknown> = {};
 const mockReason = jest.fn(async (): Promise<string | null> => null);
 jest.mock("../wallet-controller", () => ({
-  reasonForNewKeys: () => mockReason(),
+  reasonNotReady: () => mockReason(),
   privateSessionGeneration: () => 1,
   loadUnlockedWalletMaterial: async () => {
     const state = mockStored;

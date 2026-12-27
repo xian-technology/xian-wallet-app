@@ -15,7 +15,8 @@ const mockNotifyActivityChanged = jest.fn() as jest.Mock;
 const mockOnSettled = jest.fn() as jest.Mock;
 let mockSubscriber: () => void;
 const mockNavigate = jest.fn();
-let mockNeedsNewKeys: (reason: string) => void;
+let mockRefused: (reason: string) => void;
+let mockUpgrade: object | null = null;
 jest.mock("@react-navigation/native", () => {
   const navigation = { navigate: (page: string) => mockNavigate(page) };
   return { ...jest.requireActual<object>("@react-navigation/native"), useNavigation: () => navigation };
@@ -24,7 +25,7 @@ jest.mock("@react-navigation/native", () => {
 jest.mock("../../lib/wallet-context", () => ({
   useWallet: () => ({
     state: { dashboardUrl: "https://explorer.example/" },
-    refresh: mockRefresh, showToast: mockShowToast,
+    upgrade: mockUpgrade, refresh: mockRefresh, showToast: mockShowToast,
     refreshBalances: mockRefreshBalances, notifyActivityChanged: mockNotifyActivityChanged,
   }),
 }));
@@ -40,7 +41,7 @@ jest.mock("../../lib/walletconnect", () => ({
   initializeWalletConnect: jest.fn(async () => undefined),
   rejectWalletConnectProposal: (id: number) => mockRejectProposal(id),
   rejectWalletConnectRequest: (id: number) => mockRejectRequest(id),
-  onSiteNeedsNewKeys: (listener: (reason: string) => void) => { mockNeedsNewKeys = listener; return () => undefined; },
+  onSiteRefused: (listener: (reason: string) => void) => { mockRefused = listener; return () => undefined; },
   onSiteTransactionSettled: (listener: () => void) => mockOnSettled(listener),
   openWalletConnectLinks: (onError: (error: unknown) => void) => mockOpenLinks(onError),
   subscribeWalletConnect: (listener: () => void) => { mockSubscriber = listener; return () => undefined; },
@@ -93,10 +94,20 @@ describe("AppRequests", () => {
   });
 
   it("leads to the one step when a site asked an account that needs new keys", async () => {
+    mockUpgrade = { state: "open", cost: "1", balance: "2", missing: null, left: "1", keys: "none" };
     await renderQuestion();
-    await act(async () => mockNeedsNewKeys("This account needs new keys."));
+    await act(async () => mockRefused("This account needs new keys."));
     expect(mockShowToast).toHaveBeenCalledWith("This account needs new keys.", "warning");
     expect(mockNavigate).toHaveBeenCalledWith("Protect");
+    mockUpgrade = null;
+  });
+
+  it("only says why when new keys are not the way on", async () => {
+    mockNavigate.mockClear();
+    await renderQuestion();
+    await act(async () => mockRefused("This account can't sign messages for sites yet. Sending works."));
+    expect(mockShowToast).toHaveBeenCalledWith("This account can't sign messages for sites yet. Sending works.", "warning");
+    expect(mockNavigate).not.toHaveBeenCalled();
   });
 
   it("requires an in-app confirmation before broad auto-approval", async () => {

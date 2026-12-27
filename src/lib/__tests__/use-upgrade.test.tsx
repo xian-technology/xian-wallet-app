@@ -6,8 +6,7 @@ const account = (publicKey: string) => ({ publicKey, others: [] });
 const open = (publicKey: string): WalletUpgrade =>
   ({ ...account(publicKey), state: "open", cost: "1", balance: "2", missing: null, left: "1", keys: "none" });
 const getUpgrade = jest.fn();
-const refresh = jest.fn(async () => undefined);
-const props = (address: string, watching = true) => ({ controller: { getUpgrade }, account: `net:${address}`, address, watching, refresh });
+const props = (address: string, watching = true) => ({ controller: { getUpgrade }, account: `net:${address}`, address, watching });
 const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
 
 beforeEach(() => { jest.useFakeTimers(); jest.clearAllMocks(); });
@@ -36,12 +35,11 @@ it("looks again only while the account needs something, and keeps what it knows 
   expect(getUpgrade).toHaveBeenCalledTimes(done);
 });
 
-it("shows nothing of another account, and reads the wallet again when the search chose one", async () => {
+it("shows nothing of another account", async () => {
   getUpgrade.mockResolvedValue(open("b"));
   const { result, rerender } = await renderHook((p: ReturnType<typeof props>) => useUpgrade(p), { initialProps: props("a") });
   await wait(0);
   expect(result.current.upgrade).toBeNull();
-  expect(refresh).toHaveBeenCalled();
   await rerender(props("b"));
   await wait(0);
   expect(result.current.upgrade).toEqual(open("b"));

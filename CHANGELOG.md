@@ -8,6 +8,13 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Added
 
+- **A new account is ready at once, also on a strict network.** There is nothing to register
+  and nothing to pay: you see the address, receive XIAN and send like with every other wallet.
+  The twelve words bring all accounts back, in every Xian wallet.
+- The wallet shows the address that works on the network in use, and tells connected sites
+  when it changes. It never shows an address that can't be used there. If a node suddenly
+  says something else about a network than before, the address stays and the wallet warns.
+- A wallet made from a private key can add accounts. It gets a recovery phrase for them.
 - **Staking**, under Settings and on the page of XIAN: choose a validator, stake, collect
   rewards, take stake out and move it to the wallet when it is free. The wallet shows
   what a stake is worth now, says before each step what it does and costs, keeps enough
@@ -15,8 +22,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 - **Protect your account**: an account from the old network gets new keys in three
   steps. The wallet saves a backup file, checks that it opens and then sends the
   change for the cost it shows. You can stop at any point and go on later.
-- The wallet finds the accounts of a recovery phrase that older wallets made in
-  another way.
+- The wallet finds the accounts of a recovery phrase that you used before, also those that
+  older wallets made in another way.
 - Before an old account has its new keys, sending, swapping, names, private XIAN
   and requests of sites say so and lead to this step.
 - **Settings, Hybrid account keys** reads the file that was saved under "Protect your
@@ -30,6 +37,7 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Changed
 
+- **Create a new hybrid account** is gone from the settings: every new account has these keys.
 - Paying or cancelling a payout of the treasury shows the amount, the token and the
   recipient. These calls are asked every time, whatever was approved for a site before.
 - Adding private XIAN is two guided steps, with the fee limit filled in and
@@ -82,7 +90,6 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 - When an earlier transaction got lost, the app says what to do.
 - A private payment that the node refuses no longer blocks private XIAN.
 - Tapping anywhere on a message with a link opens the link.
-- A new hybrid account is no longer called "Recovered account".
 - **Lock wallet** locks at once, also while the node is slow, and a page that
   was still loading no longer opens the wallet again or brings back the network
   you left.

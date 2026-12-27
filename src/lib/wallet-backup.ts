@@ -20,7 +20,8 @@ export interface WalletBackupPayload {
   type: "privateKey" | "mnemonic";
   mnemonic?: string;
   privateKey?: string;
-  accounts?: Array<{ index: number; name: string; publicKey?: string; privateKey?: string }>;
+  accounts?: Array<{ index: number; name: string; publicKey?: string; privateKey?: string; newAccountNumber?: number }>;
+  knownChains?: import("@xian-tech/client").WalletAccounts["knownChains"];
   activeAccountIndex?: number;
   activeNetworkId?: string;
   networkPresets?: Array<{

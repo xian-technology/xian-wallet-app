@@ -3,14 +3,16 @@ import { useNavigation } from "@react-navigation/native";
 import { upgradeNotice } from "@xian-tech/client";
 import { useWallet } from "../lib/wallet-context";
 import { Empty } from "./Banner";
+import { MissingAddress } from "./MissingAddress";
 import { Button } from "./Button";
 import { Screen } from "./Screen";
 
-/** A page whose purpose needs the new keys: an old account finds out why it is closed, and the one way on. */
-export function needsNewKeys<P extends object>(Page: React.ComponentType<P>): React.ComponentType<P> {
-  return function NeedsNewKeys(props: P) {
-    const { upgrade } = useWallet();
+/** A page whose purpose the account can't serve now says why, and the one way on. */
+export function needsReadyAccount<P extends object>(Page: React.ComponentType<P>): React.ComponentType<P> {
+  return function NeedsReadyAccount(props: P) {
+    const { upgrade, state } = useWallet();
     const navigation = useNavigation();
+    if (state.missingAddress) return <Screen><MissingAddress text={state.missingAddress} /></Screen>;
     const notice = upgrade && upgradeNotice(upgrade);
     if (!notice) return <Page {...props} />;
     return (

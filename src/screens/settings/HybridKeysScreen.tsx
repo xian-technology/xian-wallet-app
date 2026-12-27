@@ -24,8 +24,7 @@ type ActionResult = string | ({
 const MAX_BACKUP_BYTES = 2_000_000;
 
 const OPERATIONS: Record<AccountOperation, { title: string; note: string; replacesKeys: boolean }> = {
-  create: { title: "Create a new hybrid account", note: "With its own address", replacesKeys: false },
-  enroll: { title: "Upgrade this account", note: "On networks that support it", replacesKeys: false },
+  enroll: { title: "Give this account new keys", note: "On networks that support it", replacesKeys: false },
   rotate: { title: "Replace the keys", note: "Needs the current backup file", replacesKeys: true },
   recover: { title: "Recover the account", note: "Needs its backup file", replacesKeys: true }
 };
@@ -50,7 +49,7 @@ function resultText(action: Action, result: Exclude<ActionResult, string>): { to
  */
 export function HybridKeysScreen() {
   const { state, controller, refresh } = useWallet();
-  const [operation, setOperation] = useState<AccountOperation>("create");
+  const [operation, setOperation] = useState<AccountOperation>("enroll");
   const [sender, setSender] = useState(state.publicKey ?? "");
   const [password, setPassword] = useState("");
   const [oldPassword, setOldPassword] = useState("");
@@ -149,7 +148,7 @@ export function HybridKeysScreen() {
       <Step number={4} title="Submit to the network">
         {button("Submit", "submit", true)}
         <Txt kind="note" tone="muted">
-          On networks with fees the new address needs XIAN first. Keep old and new backups until the change is confirmed.
+          Keep old and new backups until the change is confirmed.
         </Txt>
       </Step>
 

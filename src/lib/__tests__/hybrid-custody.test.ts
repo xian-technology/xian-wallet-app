@@ -23,12 +23,14 @@ let mockStoredSession: StoredUnlockedSession | null = null;
 let mockStoredBiometricSession: StoredBiometricSessionKey | null = null;
 
 jest.mock("../storage", () => {
+  // As the real storage does: what is stored always has the address in use on the active network.
+  const { withShownAddress: inUse } = jest.requireActual<typeof import("@xian-tech/client")>("@xian-tech/client");
   const mockStore = {
     loadState: jest.fn(async () => mockStoredState),
     saveState: jest.fn(async (state: StoredWalletState) => {
       mockStoredState = state;
     }),
-    replaceState: jest.fn(async (state: StoredWalletState) => { mockStoredState = state; }),
+    replaceState: jest.fn(async (state: StoredWalletState) => { mockStoredState = inUse(state); }),
     replaceStateIfUnchanged: jest.fn(async (expected: StoredWalletState, next: StoredWalletState) => {
       if (JSON.stringify(mockStoredState) !== JSON.stringify(expected)) return false;
       mockStoredState = next;
@@ -57,6 +59,7 @@ jest.mock("../storage", () => {
   return {
     __esModule: true,
     createMobileStore: jest.fn(() => mockStore),
+    updateWalletState: async (update: (state: StoredWalletState) => StoredWalletState) => (mockStoredState = inUse(update(mockStoredState!))),
     __mockStore: mockStore
   };
 });
@@ -93,6 +96,7 @@ jest.mock(
 );
 
 jest.mock("../crypto-polyfill", () => ({
+  letScreenPaint: async () => undefined,
   sha256Digest: (data: Uint8Array) =>
     new Uint8Array(require("node:crypto").createHash("sha256").update(Buffer.from(data)).digest()),
   pbkdf2DeriveKey: async (password: Uint8Array, salt: Uint8Array, iterations: number) =>
@@ -143,6 +147,7 @@ describe("mobile hybrid custody with real SDK cryptography", () => {
     const chain = jest.spyOn(XianClient.prototype, "getChainId").mockResolvedValue("local-test");
     const controller = createWalletController();
     await controller.createWallet({ password: "wallet-password", privateKey: VALID_PRIVATE_KEY });
+    await controller.meetNetwork();
     const { publicKey } = mockStoredState!;
     let nodeIsBack = (_chainId: string) => {};
     const nodeIsAsked = new Promise<void>((asked) => {
@@ -169,6 +174,7 @@ describe("mobile hybrid custody with real SDK cryptography", () => {
       variable === "policy" ? { version: 1, enrollment_open: true, transition_chi: 1000 } : record);
     const controller = createWalletController();
     await controller.createWallet({ password: "wallet-password", privateKey: VALID_PRIVATE_KEY });
+    await controller.meetNetwork();
     const password = "encrypted-master-test", senders: string[] = [];
     for (let i = 0; i < 17; i++) {
       const master = createAccountMaster("local-test");
@@ -209,6 +215,7 @@ describe("mobile hybrid custody with real SDK cryptography", () => {
       });
     const controller = createWalletController();
     await controller.createWallet({ password: "wallet-password", privateKey: VALID_PRIVATE_KEY });
+    await controller.meetNetwork();
     const sender = mockStoredState!.publicKey,
       password = "encrypted-master-test";
     await controller.accountSecurity({ action: "begin", operation: "enroll" });
@@ -232,6 +239,7 @@ describe("mobile hybrid custody with real SDK cryptography", () => {
     mockStoredSession = null;
     const fresh = createWalletController();
     await fresh.createWallet({ password: "fresh-password", privateKey: "44".repeat(32) });
+    await fresh.meetNetwork();
     await fresh.enableBiometricUnlock();
     await fresh.accountSecurity({ action: "restore", file: active, password });
     expect(mockStoredState!.publicKey).toBe(sender);
@@ -281,6 +289,7 @@ describe("mobile hybrid custody with real SDK cryptography", () => {
     expect(full.version).toBe(3);
     const restored = createWalletController();
     await restored.importWalletBackup(full, "full-backup-password");
+    await restored.meetNetwork();
     await restored.lock();
     await restored.unlock("full-backup-password");
     const material = (await loadUnlockedWalletMaterial())!;
@@ -353,41 +362,30 @@ it.each(["http://127.0.0.1:26657", "http://127.0.0.1:36657"])(
         password: "wallet-password", privateKey: VALID_PRIVATE_KEY, rpcUrl, chainId: "expected-chain"
       });
       await expect(controller.accountSecurity({ action: "receive" })).rejects.toThrow(/runs chain different-chain, but the network is set to expected-chain/);
-      await expect(controller.accountSecurity({ action: "begin", operation: "create" })).rejects.toThrow(/runs chain different-chain, but the network is set to expected-chain/);
+      await expect(controller.meetNetwork()).rejects.toThrow(/runs chain different-chain, but the network is set to expected-chain/);
     } finally {
       jest.restoreAllMocks();
     }
   }
 );
 
-it("registers a strict native account and restores its durable sender after locking", async () => {
+it("restores the keys of an account of a strict network, and finds them again after locking", async () => {
   mockStoredState = null;
   mockStoredSession = null;
-  let record: unknown = null;
+  const master = createAccountMaster("native-test", undefined, 0, "77".repeat(32), 2, 2), { sender } = accountBackupFromMaster(master, "active");
   jest.spyOn(XianClient.prototype, "getChainId").mockResolvedValue("native-test");
   jest.spyOn(XianClient.prototype, "getNonce").mockResolvedValue(0);
-  jest.spyOn(XianClient.prototype, "getState").mockImplementation(async (_, variable) =>
-    variable === "policy" ? { version: 2, transition_chi: 1000 } : record);
-  jest.spyOn(XianClient.prototype, "broadcastTx").mockImplementation(async tx => {
-    expect(tx.payload.function).toBe("create");
-    expect(mockStoredState?.encryptedAccountVault).toBeTruthy();
-    record = tx.payload.kwargs.record;
-    return { submitted: true, admission: "accepted", finalized: false, mode: "checktx",
-      nonce: tx.payload.nonce, chiSupplied: tx.payload.chi_supplied, response: {} };
-  });
+  jest.spyOn(XianClient.prototype, "getState").mockImplementation(async (_, variable, keys) =>
+    variable === "policy" ? { version: 2, transition_chi: 1000 } : keys?.[0] === sender ? master.record : null);
   try {
     const controller = createWalletController();
     await controller.createWallet({ password: "wallet-password", privateKey: VALID_PRIVATE_KEY });
-    await expect(controller.accountSecurity({ action: "receive" })).rejects.toThrow(/registered hybrid account/);
+    await controller.meetNetwork();
+    await expect(controller.accountSecurity({ action: "receive" })).rejects.toThrow(/can't be used here/);
     const otherAccountKey = mockStoredState!.encryptedPrivateKey;
-    const { sender } = await controller.accountSecurity({ action: "begin", operation: "create" }) as { sender: string };
-    expect(sender).toMatch(/^[0-9a-f]{64}$/);
     const password = "master-test-password";
-    const file = await controller.accountSecurity({ action: "export", password }) as string;
-    await controller.accountSecurity({ action: "verify", password, file });
-    await controller.accountSecurity({ action: "submit" });
-    await controller.accountSecurity({ action: "activate", sender });
-    expect(mockStoredState!.accounts!.map(({ name }) => name)).toEqual(["Account 1", "Hybrid account"]);
+    await controller.accountSecurity({ action: "restore", password, file: await encryptAccountBackup(accountBackupFromMaster(master, "active"), password) });
+    expect(mockStoredState!.accounts!.map(({ name }) => name)).toEqual(["Account 1", "Recovered account"]);
     await controller.lock();
     await controller.unlock("wallet-password");
     expect((await loadUnlockedWalletMaterial())?.state.publicKey).toBe(sender);

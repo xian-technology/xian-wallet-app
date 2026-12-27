@@ -39,7 +39,7 @@ import { ContactsScreen } from "./src/screens/settings/ContactsScreen";
 import { CurrencyScreen } from "./src/screens/settings/CurrencyScreen";
 import { NamesScreen } from "./src/screens/names/NamesScreen";
 import { StakingScreen } from "./src/screens/staking/StakingScreen";
-import { needsNewKeys } from "./src/components/NeedsNewKeys";
+import { needsReadyAccount } from "./src/components/NeedsReadyAccount";
 import { ProtectScreen } from "./src/screens/ProtectScreen";
 import { HybridKeysScreen } from "./src/screens/settings/HybridKeysScreen";
 import { NetworkFormScreen, NetworksScreen } from "./src/screens/settings/NetworksScreen";
@@ -53,11 +53,11 @@ import { fontAssets } from "./src/theme/typography";
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<HomeTabParamList>();
 
-const SendPage = needsNewKeys(SendScreen);
-const SwapPage = needsNewKeys(TradeScreen);
-const ContractCallPage = needsNewKeys(AdvancedTxScreen);
-const NamesPage = needsNewKeys(NamesScreen);
-const StakingPage = needsNewKeys(StakingScreen);
+const SendPage = needsReadyAccount(SendScreen);
+const SwapPage = needsReadyAccount(TradeScreen);
+const ContractCallPage = needsReadyAccount(AdvancedTxScreen);
+const NamesPage = needsReadyAccount(NamesScreen);
+const StakingPage = needsReadyAccount(StakingScreen);
 
 const tabIcon = (name: IconName) => ({ color }: { color: string }) => <Icon name={name} size={21} color={color} />;
 

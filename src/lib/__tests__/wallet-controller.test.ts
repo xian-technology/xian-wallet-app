@@ -13,13 +13,15 @@ let mockStoredSession: StoredUnlockedSession | null = null;
 let mockStoredBiometricSession: StoredBiometricSessionKey | null = null;
 
 jest.mock("../storage", () => {
+  // As the real storage does: what is stored always has the address in use on the active network.
+  const { withShownAddress: inUse } = jest.requireActual<typeof import("@xian-tech/client")>("@xian-tech/client");
   const mockStore = {
     loadState: jest.fn(async () => mockStoredState),
     saveState: jest.fn(async (state: StoredWalletState) => {
       mockStoredState = state;
     }),
     replaceState: jest.fn(async (state: StoredWalletState) => {
-      mockStoredState = state;
+      mockStoredState = inUse(state);
     }),
     replaceStateIfUnchanged: jest.fn(async (expected: string, state: StoredWalletState): Promise<boolean> => {
       if (JSON.stringify(mockStoredState) !== expected) return false;
@@ -51,6 +53,7 @@ jest.mock("../storage", () => {
   return {
     __esModule: true,
     createMobileStore: jest.fn(() => mockStore),
+    updateWalletState: async (update: (state: StoredWalletState) => StoredWalletState) => (mockStoredState = inUse(update(mockStoredState!))),
     __mockStore: mockStore
   };
 });
@@ -115,23 +118,6 @@ jest.mock("../crypto-polyfill", () => ({
     decipher.setAuthTag(tag);
     return new Uint8Array(Buffer.concat([decipher.update(encrypted), decipher.final()]));
   }
-}));
-
-jest.mock("@xian-tech/client", () => ({
-  ...jest.requireActual<typeof import("@xian-tech/client")>("@xian-tech/client"),
-  Ed25519Signer: class {
-    address: string;
-
-    constructor(privateKey: string) {
-      this.address = require("node:crypto")
-        .createHash("sha256")
-        .update(privateKey)
-        .digest("hex")
-        .slice(0, 64);
-    }
-  },
-  encodeRuntime: (v: unknown) => JSON.stringify(v),
-  decodeRuntime: (v: string) => JSON.parse(v),
 }));
 
 import { DEFAULT_PREFERENCES, savePreferences, type AutoLockMinutes } from "../preferences";
@@ -269,7 +255,6 @@ describe("wallet-controller", () => {
     });
     expect(mockStoredSession).toMatchObject({
       version: 2,
-      publicKey: mockStoredState?.publicKey,
       sessionKey: expect.any(String)
     });
     expect(JSON.stringify(mockStoredSession)).not.toContain(VALID_PRIVATE_KEY);
@@ -317,7 +302,7 @@ describe("wallet-controller", () => {
     await controller.addAccount();
     const restarted = createWalletController();
     await restarted.switchAccount(first.index);
-    expect((await loadUnlockedWalletMaterial())?.state.publicKey).toBe(first.publicKey);
+    expect((await loadUnlockedWalletMaterial())?.state.activeAccountIndex).toBe(first.index);
     await restarted.switchAccount(1);
     await restarted.lock();
     await restarted.unlockWithBiometrics();
@@ -388,7 +373,6 @@ describe("wallet-controller", () => {
   it("deletes an orphaned unlocked session when wallet state is missing", async () => {
     mockStoredSession = {
       version: 2,
-      publicKey: "aa".repeat(32),
       sessionKey: "orphaned-session-key",
       expiresAt: Date.now() + 60_000,
     };
@@ -413,7 +397,7 @@ describe("wallet-controller", () => {
 
     const resumedController = createWalletController();
     await expect(resumedController.isUnlocked()).resolves.toBe(true);
-    await expect(resumedController.addAccount()).resolves.toBeUndefined();
+    await expect(resumedController.addAccount()).resolves.toEqual({ mnemonic: undefined });
     expect(mockStoredState?.accounts).toHaveLength(2);
   });
 
@@ -478,7 +462,6 @@ describe("wallet-controller", () => {
     await resumedController.removeAccount(1);
 
     expect(mockStoredState?.activeAccountIndex).toBe(0);
-    expect(mockStoredState?.publicKey).toBe(mockStoredState?.accounts?.[0]?.publicKey);
     await expect(resumedController.revealPrivateKey("secret123")).resolves.toBe(
       primaryPrivateKey
     );
@@ -507,7 +490,6 @@ describe("wallet-controller", () => {
     await controller.enableBiometricUnlock();
 
     expect(mockStoredBiometricSession).toMatchObject({
-      publicKey: mockStoredState?.publicKey,
       sessionKey: mockStoredSession?.sessionKey
     });
     expect(JSON.stringify(mockStoredBiometricSession)).not.toContain("secret123");

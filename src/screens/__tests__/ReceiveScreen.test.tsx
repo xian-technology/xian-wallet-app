@@ -1,7 +1,7 @@
 import React from "react";
 import { fireEvent, render } from "@testing-library/react-native";
 import * as Clipboard from "expo-clipboard";
-import { TransportError } from "@xian-tech/client";
+import { ACCOUNT_TEXT, TransportError } from "@xian-tech/client";
 import { ReceiveScreen } from "../ReceiveScreen";
 const publicKey = "f".repeat(64), mockReceive = jest.fn(), mockState = { unlocked: true, rpcUrl: "http://localhost", activeNetworkId: "local", publicKey };
 const mockController = { accountSecurity: (...args: unknown[]) => mockReceive(...args) };
@@ -9,7 +9,7 @@ let mockProfile: object | null = null;
 let mockNetworkStatus = "ready";
 const mockShowToast = jest.fn();
 jest.mock("../../lib/wallet-context", () => ({ useWallet: () => ({ state: mockState, accountProfile: mockProfile, networkStatus: mockNetworkStatus, showToast: mockShowToast, controller: mockController }) }));
-jest.mock("@react-navigation/native", () => ({ ...jest.requireActual("@react-navigation/native"), useFocusEffect: (f: () => void) => require("react").useEffect(f, [f]) }));
+jest.mock("@react-navigation/native", () => ({ ...jest.requireActual("@react-navigation/native"), useNavigation: () => ({}), useFocusEffect: (f: () => void) => require("react").useEffect(f, [f]) }));
 jest.mock("react-native-qrcode-svg", () => () => null);
 beforeEach(() => { mockNetworkStatus = "ready"; mockShowToast.mockClear(); });
 it("preserves the approved public address and opens a separate private receive route", async () => {
@@ -40,6 +40,14 @@ it("offers private setup after a failed public-address check without revealing a
   expect(s.queryByText("Copy address")).toBeNull();
   expect(s.getByText("Receive privately")).toBeTruthy();
   expect(s.queryByText("Get paid by name")).toBeNull();
+});
+it("shows neither an address nor a picture of one while the account has none", async () => {
+  mockReceive.mockRejectedValue(Error("no address"));
+  Object.assign(mockState, { publicKey: undefined, missingAddress: ACCOUNT_TEXT.waiting });
+  const s = await render(<ReceiveScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />);
+  expect(s.getByText(ACCOUNT_TEXT.waiting)).toBeTruthy();
+  expect(s.queryByText("Copy address")).toBeNull();
+  Object.assign(mockState, { publicKey, missingAddress: undefined });
 });
 const UNCHECKED = /is not checked/;
 it("shows the address without a node, and says that it is not checked", async () => {

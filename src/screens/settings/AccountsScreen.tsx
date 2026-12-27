@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { AccountRow } from "../../components/AccountSwitcher";
+import { useNavigation } from "@react-navigation/native";
+import { AccountRow, accountKey, isAccountInUse } from "../../components/AccountSwitcher";
 import { AppDialog, ConfirmDialog } from "../../components/AppDialog";
 import { IconButton } from "../../components/Button";
 import { Input } from "../../components/Input";
@@ -10,7 +11,8 @@ import { useTask } from "../../lib/use-task";
 import { useWallet, type WalletAccount } from "../../lib/wallet-context";
 
 export function AccountsScreen() {
-  const { state, controller, refresh } = useWallet();
+  const { state, controller, refresh, updatePrefs, showToast } = useWallet();
+  const navigation = useNavigation();
   const { busy, run } = useTask();
   const [renaming, setRenaming] = useState<WalletAccount | null>(null);
   const [removing, setRemoving] = useState<WalletAccount | null>(null);
@@ -35,21 +37,33 @@ export function AccountsScreen() {
     }
   };
 
+  const add = async () => {
+    let made: { mnemonic?: string } = {};
+    await change(async (wallet) => {
+      made = await wallet.addAccount();
+      if (made.mnemonic) await updatePrefs({ phraseUnsaved: true });
+    }, "Account added.");
+    if (!made.mnemonic) return;
+    showToast("This wallet has a recovery phrase now. Save it.", "warning");
+    navigation.navigate("RecoveryPhrase");
+  };
+
   return (
     <Screen>
       <Group>
-        {state.accounts.map((account) => (
+        {state.accounts.map((account, place) => (
           <AccountRow
-            key={account.index}
+            key={accountKey(account)}
             account={account}
             disabled={busy}
-            selected={account.index === state.activeAccountIndex}
+            selected={isAccountInUse(state, account)}
             onPress={() => {
-              if (account.index !== state.activeAccountIndex) {
-                void change((wallet) => wallet.switchAccount(account.index), `Using ${account.name}.`);
+              if (!isAccountInUse(state, account)) {
+                void change((wallet) => wallet.switchAccount(account.index, account.publicKey), `Using ${account.name}.`);
               }
             }}
-            actions={
+            // Its new address comes right after the old one. Name and removal belong to both.
+            actions={state.accounts[place - 1]?.index !== account.index &&
               <>
                 <IconButton icon="edit-2" label={`Rename ${account.name}`} onPress={() => setRenaming(account)} />
                 {account.index !== 0 && <IconButton icon="trash-2" label={`Remove ${account.name}`} onPress={() => setRemoving(account)} />}
@@ -58,16 +72,10 @@ export function AccountsScreen() {
           />
         ))}
       </Group>
-      {state.seedSource === "mnemonic" && (
-        <Group>
-          <Row title="Add account" icon="plus" disabled={busy} onPress={() => void change((wallet) => wallet.addAccount(), "Account added.")} />
-        </Group>
-      )}
-      <Txt kind="note" tone="muted">
-        {state.seedSource === "mnemonic"
-          ? "Every account comes from your recovery phrase and has its own address."
-          : "This wallet was made from a private key, so it holds this one account."}
-      </Txt>
+      <Group>
+        <Row title="Add account" icon="plus" disabled={busy} onPress={() => void add()} />
+      </Group>
+      <Txt kind="note" tone="muted">An account that you add is free and ready at once. Your recovery phrase brings it back.</Txt>
 
       <AppDialog
         visible={renaming != null}
@@ -90,7 +98,7 @@ export function AccountsScreen() {
       <ConfirmDialog
         visible={removing != null}
         title={`Remove ${removing?.name ?? "account"}?`}
-        message="Your recovery phrase can bring this account back. If it has hybrid keys, keep their master backup too."
+        message="Your recovery phrase can bring this account back. If you changed its keys, keep their backup file too."
         confirmTitle="Remove"
         loading={busy}
         onCancel={() => setRemoving(null)}

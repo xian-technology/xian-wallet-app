@@ -21,6 +21,7 @@ jest.mock("@scure/bip39/wordlists/english.js", () => ({ wordlist: [] }), { virtu
 jest.mock("../crypto-polyfill", () => {
   const crypto = require("node:crypto");
   return {
+    letScreenPaint: async () => undefined,
     pbkdf2DeriveKey: async (password: Uint8Array, salt: Uint8Array) => new Uint8Array(crypto.pbkdf2Sync(password, salt, 1, 32, "sha256")),
     aesGcmEncrypt: (key: Uint8Array, iv: Uint8Array, text: Uint8Array) => {
       const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);

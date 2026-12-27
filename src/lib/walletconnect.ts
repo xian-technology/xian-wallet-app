@@ -12,7 +12,7 @@ import { getSdkError } from "@walletconnect/utils";
 import { WalletKit, type WalletKitTypes } from "@reown/walletkit";
 import {
   createXianMessageSigningPayload,
-  Ed25519Signer,
+  missingAddressText,
   type PreparedTransaction,
   type TransactionSubmission
 } from "@xian-tech/client";
@@ -42,7 +42,7 @@ import {
   type StoredWalletState,
 } from "./storage";
 import { parseWatchedAsset } from "./watched-asset";
-import { loadUnlockedWalletMaterial, reasonForNewKeys } from "./wallet-controller";
+import { loadUnlockedWalletMaterial, reasonNotReady } from "./wallet-controller";
 import { ChainMismatchError, XianRpcClient } from "./rpc-client";
 import { rpcClientForState } from "./network-client";
 import {
@@ -301,6 +301,7 @@ async function updateWalletConnectOrigin(
 async function executionContext(expectedChainId?: string): Promise<{
   state: StoredWalletState;
   privateKey: string;
+  signer: NonNullable<NonNullable<Awaited<ReturnType<typeof loadUnlockedWalletMaterial>>>["signer"]>;
   rpc: XianRpcClient;
   chainId: string;
 }> {
@@ -308,13 +309,14 @@ async function executionContext(expectedChainId?: string): Promise<{
   if (!material) {
     throw new Error("wallet is locked");
   }
-  const { state, privateKey } = material;
+  const { state, privateKey, signer } = material;
+  if (!signer) throw new Error(missingAddressText(state)!);
   const rpc = rpcClientForState(state);
   const chainId = await activeChainIdForState(state, rpc);
   if (expectedChainId && expectedChainId !== chainId) {
     throw new Error("wallet is connected to a different chain");
   }
-  return { state, privateKey, rpc, chainId };
+  return { state, privateKey, signer, rpc, chainId };
 }
 
 /** An RPC refusal can echo the hash without establishing a submission to track. */
@@ -360,13 +362,24 @@ export function onSiteTransactionSettled(listener: () => void): () => void {
   };
 }
 
-/** What an account from the old network can do only with its new keys. */
-const NEW_KEY_METHODS = new Set(["xian_signMessage", "xian_prepareTransaction", "xian_signTransaction", "xian_sendTransaction", "xian_sendCall"]);
-const askedForNewKeys = new Set<(reason: string) => void>();
-/** Told when a site heard that the account needs new keys first. */
-export function onSiteNeedsNewKeys(listener: (reason: string) => void): () => void {
-  askedForNewKeys.add(listener);
-  return () => { askedForNewKeys.delete(listener); };
+/** What needs a signature, which not every account can give now. */
+const SIGNING_METHODS = new Set(["xian_signMessage", "xian_prepareTransaction", "xian_signTransaction", "xian_sendTransaction", "xian_sendCall"]);
+const refusalListeners = new Set<(reason: string) => void>();
+const announceRefusal = (reason: string) => refusalListeners.forEach((listener) => listener(reason));
+/** Told when a site heard that the account can't serve it now. */
+export function onSiteRefused(listener: (reason: string) => void): () => void {
+  refusalListeners.add(listener);
+  return () => { refusalListeners.delete(listener); };
+}
+
+/** Why the account can't do what a site asks for. A locked wallet finds out when it serves the request. */
+async function signingRefusal({ method }: XianProviderRequest): Promise<string | null> {
+  if (!SIGNING_METHODS.has(method)) return null;
+  const reason = await reasonNotReady();
+  if (reason || method !== "xian_signMessage") return reason;
+  const material = await loadUnlockedWalletMaterial();
+  return material && rpcClientForState(material.state).assertLegacyMessageSigning(material.state.publicKey)
+    .then(() => null, (error: Error) => error.message);
 }
 
 function requireIntentChain(intent: XianTransactionIntent, chainId: string): void {
@@ -384,11 +397,10 @@ async function executeXianRequest(
   expectedAccount?: string
 ): Promise<unknown> {
   const { request } = pending;
-  const { state, privateKey, rpc, chainId } = await executionContext(expectedChainId);
+  const { state, privateKey, signer, rpc, chainId } = await executionContext(expectedChainId);
   if (expectedAccount && expectedAccount !== state.publicKey) {
     throw new Error("WalletConnect session is approved for a different account");
   }
-  const signer = new Ed25519Signer(privateKey);
   // Before it is sent: WalletConnect hands a request without an answer over again at the next start.
   const onPreparedTransaction = ({ txHash }: PreparedTransaction) =>
     saveSentForSite(sentForSiteKey(pending), txHash).catch(() => undefined);
@@ -559,6 +571,11 @@ async function approvedNamespacesForProposal(
   const state = await loadWalletState();
   if (!state) {
     throw new Error("wallet is not configured");
+  }
+  const missing = missingAddressText(state);
+  if (missing) {
+    announceRefusal(missing);
+    throw new Error(missing);
   }
   const rpc = rpcClientForState(state);
   const chainId = await activeChainIdForState(state, rpc);
@@ -885,9 +902,9 @@ function attachListeners(client: WalletKitClient): void {
           await respondWithResult(client, pending, true);
           return;
         }
-        const reason = NEW_KEY_METHODS.has(pending.request.method) ? await reasonForNewKeys() : null;
+        const reason = await signingRefusal(pending.request);
         if (reason) {
-          askedForNewKeys.forEach((listener) => listener(reason));
+          announceRefusal(reason);
           throw new Error(reason);
         }
       } catch (error) {

@@ -103,7 +103,7 @@ export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
             onPress={() => navigation.navigate("RecoveryPhrase")}
           />
         )}
-        <Row title="Private key" icon="key" leads="in" onPress={() => navigation.navigate("PrivateKey")} />
+        {state.hasPrivateKey && <Row title="Private key" icon="key" leads="in" onPress={() => navigation.navigate("PrivateKey")} />}
         <Row title="Encrypted backup" icon="file-text" leads="in" onPress={() => navigation.navigate("Backup")} />
       </Group>
       <Group title="Security">

@@ -1,5 +1,6 @@
 import React from "react";
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
+import { ACCOUNT_TEXT } from "@xian-tech/client";
 import { AccountSwitcher } from "../../components/AccountSwitcher";
 import { HomeScreen } from "../HomeScreen";
 import { ManageAssetsScreen } from "../ManageAssetsScreen";
@@ -200,11 +201,34 @@ describe("one asset", () => {
   });
 });
 
+it.each([
+  [ACCOUNT_TEXT.waiting, "Waiting for the network", null],
+  [ACCOUNT_TEXT.none, "No address on this network", "Accounts"]
+])("Home says why there is no address, and what to do: %s", async (missingAddress, title, page) => {
+  wallet({ publicKey: undefined, accounts: [{ index: 0, name: "Alice" }], missingAddress });
+  const screen = await render(<HomeScreen navigation={navigation} route={{} as never} />);
+  expect(screen.getByText(title)).toBeTruthy();
+  expect(screen.getByText(missingAddress)).toBeTruthy();
+  expect(screen.queryByLabelText("Show my address")).toBeNull();
+  if (page) {
+    await fireEvent.press(screen.getByText("Go to your accounts"));
+    expect(mockNavigate).toHaveBeenCalledWith(page);
+  }
+});
+
+it("Home warns of a node that contradicts what was learned", async () => {
+  mockUseWallet.mockReturnValue({ ...mockUseWallet(), nodeWarning: ACCOUNT_TEXT.contradiction });
+  const screen = await render(<HomeScreen navigation={navigation} route={{} as never} />);
+  expect(screen.getByText(ACCOUNT_TEXT.contradiction)).toBeTruthy();
+  await fireEvent.press(screen.getByText("This node gives odd answers"));
+  expect(mockNavigate).toHaveBeenCalledWith("Networks");
+});
+
 it("changes the account from the header", async () => {
   const screen = await render(<AccountSwitcher />);
   await fireEvent.press(screen.getByLabelText("Alice. Change account"));
   await fireEvent.press(screen.getByText("Bob"));
-  await waitFor(() => expect(switchAccount).toHaveBeenCalledWith(1));
+  await waitFor(() => expect(switchAccount).toHaveBeenCalledWith(1, bob.publicKey));
   await waitFor(() => expect(screen.queryByText("Manage accounts")).toBeNull());
 });
 
