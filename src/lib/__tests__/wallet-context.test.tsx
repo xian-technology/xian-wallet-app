@@ -9,7 +9,7 @@ const START = 1_800_000_000_000;
 const mockExtend = jest.fn(async (): Promise<number | null> => Date.now() + 300_000);
 
 jest.mock("../wallet-controller", () => ({
-  createWalletController: () => ({ meetNetwork: async () => ({ changed: false, contradiction: false }) }),
+  createWalletController: () => ({ meetNetwork: () => mockMeetNetwork() }),
   extendUnlockedSession: () => mockExtend(),
   loadUnlockedWalletMaterial: async () => mockSession
 }));
@@ -21,6 +21,7 @@ jest.mock("../storage", () => ({
   loadContacts: () => mockLoadContacts(),
   updateWalletState: async (update: (state: unknown) => unknown) => (mockWallet = update(mockWallet))
 }));
+const mockMeetNetwork = jest.fn(async () => ({ changed: false, contradiction: false }));
 const mockLoadContacts = jest.fn(async (): Promise<never[]> => []);
 const mockSuccessTap = jest.fn();
 jest.mock("../haptics", () => ({ successTap: () => mockSuccessTap() }));
@@ -139,6 +140,25 @@ describe("what belongs to one network and account", () => {
     await act(async () => { await wallet.refreshBalances(); });
     expect(mockNodes.a!.getMultipleBalanceResults).not.toHaveBeenCalled();
     expect(wallet.state).toMatchObject({ publicKey: undefined, missingAddress: ACCOUNT_TEXT.waiting, accounts: [{ index: 0, name: "Account 1" }], balancesLoading: false });
+  });
+
+  it("asks for the address every few seconds, also while the network is away", async () => {
+    node("a");
+    mockNodes.a!.signingChainId.mockRejectedValue(new Error("offline"));
+    mockMeetNetwork.mockRejectedValue(new Error("offline"));
+    mockWallet = { ...on("a", ""), accounts: [{ index: 0, name: "Account 1", publicKey: "alice", encryptedPrivateKey: "x" }] };
+    await render(<WalletProvider><Page /></WalletProvider>);
+    await wait(1);
+    expect(wallet.networkStatus).toBe("unreachable");
+    mockNodes.a!.signingChainId.mockResolvedValue("xian-1");
+    mockMeetNetwork.mockImplementation(async () => {
+      mockWallet = on("a");
+      return { changed: true, contradiction: false };
+    });
+    await wait(5_000);
+    expect(wallet.state.publicKey).toBe("alice");
+    expect(wallet.networkStatus).toBe("ready");
+    mockMeetNetwork.mockImplementation(async () => ({ changed: false, contradiction: false }));
   });
 
   it.each([

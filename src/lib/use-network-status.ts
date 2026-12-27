@@ -7,6 +7,8 @@ export type NetworkStatus = "checking" | "ready" | "unreachable" | "mismatch";
 
 const ANSWER_WITHIN_MS = 3_000;
 const CHECK_EVERY_MS = 30_000;
+/** While there is no good answer, so that the wallet notices soon when the node is back. */
+const TRY_AGAIN_MS = 5_000;
 
 async function askNode(rpc: XianRpcClient): Promise<NetworkStatus> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -38,9 +40,13 @@ export function useNetworkStatus(rpc: XianRpcClient, watching: boolean) {
   useEffect(() => {
     if (!watching) return;
     setStatus("checking");
-    void checkNetwork();
-    const interval = setInterval(checkNetwork, CHECK_EVERY_MS);
-    return () => clearInterval(interval);
+    let timer: ReturnType<typeof setTimeout>, current = true;
+    const look = async () => {
+      const status = await checkNetwork();
+      if (current) timer = setTimeout(() => void look(), status === "ready" ? CHECK_EVERY_MS : TRY_AGAIN_MS);
+    };
+    void look();
+    return () => { current = false; clearTimeout(timer); };
   }, [checkNetwork, watching]);
 
   return { networkStatus, checkNetwork };

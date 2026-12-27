@@ -38,6 +38,7 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 ### Changed
 
 - **Create a new hybrid account** is gone from the settings: every new account has these keys.
+- After an outage, the app notices within five seconds that the node is back, not after up to thirty.
 - Paying or cancelling a payout of the treasury shows the amount, the token and the
   recipient. These calls are asked every time, whatever was approved for a site before.
 - Adding private XIAN is two guided steps, with the fee limit filled in and
