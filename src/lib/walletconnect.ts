@@ -936,7 +936,7 @@ export async function initializeWalletConnect(): Promise<void> {
       metadata: {
         name: "Xian Wallet",
         description: "Xian mobile wallet",
-        url: "https://xian.org",
+        url: "https://xian.technology",
         icons: [],
         redirect: {
           native: WALLETCONNECT_NATIVE_REDIRECT

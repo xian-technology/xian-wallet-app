@@ -24,6 +24,7 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- The wallet introduces itself to sites with the address of the Xian website.
 - A token logo drawn on the chain can no longer load anything from another
   server, and comes before a logo on the web. Its owner saw who opened the
   wallet.
