@@ -100,6 +100,12 @@ it("has an answer for every account that can't", async () => {
   }
 });
 
+it("leads on to the change with a file", async () => {
+  const screen = await show({ ...me, state: "changed" });
+  await fireEvent.press(button(screen, "Hybrid account keys"));
+  expect(navigation.navigate).toHaveBeenCalledWith("HybridKeys");
+});
+
 it("opens the file where the keys were changed", async () => {
   const screen = await show({ ...me, state: "replaced" });
   mockPick.mockResolvedValue({ name: "file.json", contents: "{}" });

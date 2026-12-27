@@ -54,6 +54,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- The wallet no longer keeps the phone busy while it checks the keys of an account. On a slow phone the
+  checks ran into each other, so the notice about the keys never appeared.
 - The wallet no longer calls the recovery phrase the only way back. An account with new
   keys opens only with its backup file, and the page with the words says so.
 - On an iPhone, the buttons of all pages no longer go dead when you go back and press

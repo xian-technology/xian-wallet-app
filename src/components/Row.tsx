@@ -25,6 +25,7 @@ export interface RowProps {
   noteMono?: boolean;
   /** Lines the note may take; an address that matters is shown in full. */
   noteLines?: number;
+  titleLines?: number;
   icon?: IconName;
   lead?: React.ReactNode;
   value?: string;
@@ -45,7 +46,7 @@ const LEADS: Record<NonNullable<RowProps["leads"]>, IconName> = { in: "chevron-r
 
 /** One line of a list: every list in the wallet is made of these. */
 export function Row({
-  title, note, noteMono, noteLines = 1, icon, lead, value, attention, end, actions, leads, selected, disabled, onPress, onLongPress
+  title, note, noteMono, noteLines = 1, titleLines = 1, icon, lead, value, attention, end, actions, leads, selected, disabled, onPress, onLongPress
 }: RowProps) {
   const colors = useColors();
   const styles = useStyles();
@@ -54,7 +55,7 @@ export function Row({
     <>
       {lead ?? (icon && <RowIcon name={icon} />)}
       <View style={styles.text}>
-        <Txt kind="title" numberOfLines={1}>{title}</Txt>
+        <Txt kind="title" numberOfLines={titleLines}>{title}</Txt>
         {note ? <Txt kind={noteMono ? "mono" : "note"} tone="muted" numberOfLines={noteLines}>{note}</Txt> : null}
       </View>
       {side ? <Txt kind="note" tone={attention ? "warning" : "muted"} numberOfLines={1} style={styles.value}>{side}</Txt> : null}

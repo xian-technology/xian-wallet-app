@@ -164,6 +164,7 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
         <Group tone="sealSoft">
           <Row
             title={oldAccount.title}
+            titleLines={2}
             note={oldAccount.note}
             lead={<RowIcon name="shield" tone="sealText" background="bg" />}
             leads="in"

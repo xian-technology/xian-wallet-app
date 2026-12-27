@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { upgradeNotice } from "@xian-tech/client";
 import type { createWalletController, WalletKeyChange, WalletUpgrade } from "./wallet-controller";
 
-/** How often it is looked again without an answer, and while the account needs something. */
+/** The pause before it is looked again without an answer, and while something can still happen. */
 const LOOK_AGAIN_MS = 5_000;
 
 interface Watched {
@@ -29,25 +28,32 @@ function useKeys<T extends { publicKey: string }>(ask: () => Promise<T>, waits: 
   const again = keys === null || waits(keys);
   useEffect(() => {
     if (!watching) return;
-    // Without an answer, what is known stays; the network notice says why.
-    const look = () => void check().catch(() => undefined);
-    look();
-    if (!again) return;
-    const timer = setInterval(look, LOOK_AGAIN_MS);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setTimeout> | undefined, stopped = false;
+    // One look at a time: a slow phone needs longer than the pause, and a newer look discards the older one.
+    const look = async () => {
+      // Without an answer, what is known stays; the network notice says why.
+      await check().catch(() => undefined);
+      if (again && !stopped) timer = setTimeout(() => void look(), LOOK_AGAIN_MS);
+    };
+    void look();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
   }, [check, watching, again]);
 
   return { keys, check };
 }
 
 type Controller = ReturnType<typeof createWalletController>;
-const needsSomething = (upgrade: WalletUpgrade) => upgradeNotice(upgrade) !== null;
+/** Changed keys come back only from their file, and then the page looks by itself. */
+const onItsWay = ({ state }: WalletUpgrade) => state === "open" || state === "sent";
 /** The network, or somebody who sends XIAN, has to do something. */
 const waitsForOthers = (change: WalletKeyChange) => change.state === "sent" || (change.state === "open" && change.missing !== null);
 
 /** An old account on its way to new keys. */
 export function useUpgrade({ controller, ...watched }: Watched & { controller: Pick<Controller, "getUpgrade"> }) {
-  const { keys: upgrade, check: checkUpgrade } = useKeys(controller.getUpgrade, needsSomething, watched);
+  const { keys: upgrade, check: checkUpgrade } = useKeys(controller.getUpgrade, onItsWay, watched);
   return { upgrade, checkUpgrade };
 }
 
