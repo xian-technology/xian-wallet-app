@@ -49,3 +49,13 @@ it("is not asked for while the wallet is locked", async () => {
   await passes();
   expect(mockToFetch).not.toHaveBeenCalled();
 });
+
+it("is not set back by an older answer that comes late", async () => {
+  let late = (_: string) => {};
+  mockToFetch.mockImplementationOnce(() => new Promise((resolve) => { late = resolve; })).mockResolvedValue(null);
+  const { result, rerender } = await hook();
+  await rerender({ balances: {} });
+  await passes();
+  await act(async () => late("5.5"));
+  expect(result.current).toBeNull();
+});

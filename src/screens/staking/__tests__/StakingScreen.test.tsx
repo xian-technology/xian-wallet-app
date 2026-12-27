@@ -324,3 +324,64 @@ it("goes back one step at a time and stays while something is on its way", async
   expect(screen.getByText("Nothing staked yet")).toBeTruthy();
   expect(mockPreventRemove.mock.calls.at(-1)![0]).toBe(false);
 });
+
+/** A page on step 1 of staking 5 XIAN with Berlin. */
+async function openAllow() {
+  const screen = await open();
+  await press(screen, "Stake XIAN");
+  await pressText(screen, "Berlin");
+  await pressText(screen, "Stake here");
+  await enter(screen, "5");
+  await screen.findByLabelText("Allow this amount");
+  return screen;
+}
+
+/** Makes the next call of `mock` wait. */
+function hold(mock: jest.Mock) {
+  let release = () => {};
+  mock.mockImplementationOnce(() => new Promise((resolve) => { release = () => resolve(structuredClone(chain)); }));
+  return { release: () => act(async () => release()) };
+}
+
+it("sends no permission when the user went back meanwhile", async () => {
+  const screen = await openAllow();
+  const reading = hold(mockSdk.stakingOverview);
+  await press(screen, "Allow this amount");
+  await goBack();
+  await reading.release();
+  expect(screen.getByLabelText("Next")).toBeTruthy();
+  expect(sendTransaction).not.toHaveBeenCalled();
+});
+
+it("opens no review for somebody who went elsewhere", async () => {
+  withStake();
+  const screen = await open();
+  await pressText(screen, "Berlin");
+  let estimated = () => {};
+  estimateChi.mockImplementationOnce(() => new Promise((resolve) => { estimated = () => resolve({ estimated: 3_000, supply: 3_002 }); }));
+  await pressText(screen, "Collect rewards");
+  await goBack();
+  await act(async () => estimated());
+  expect(screen.queryByText("You collect")).toBeNull();
+  expect(screen.getByText("Your stake")).toBeTruthy();
+});
+
+it("refuses a step whose fee the balance does not cover", async () => {
+  balance = "5";
+  wallet();
+  withStake();
+  const screen = await open();
+  await pressText(screen, "Berlin");
+  await pressText(screen, "Collect rewards");
+  await waitFor(() => expect(said().at(-1)).toContain("does not cover the network fee of 6.004 XIAN"));
+  expect(screen.queryByText("You collect")).toBeNull();
+});
+
+it("shows an error it does not know as it is", async () => {
+  withStake();
+  const screen = await open();
+  await pressText(screen, "Berlin");
+  estimateChi.mockRejectedValueOnce(new Error("The node does not answer."));
+  await pressText(screen, "Collect rewards");
+  await waitFor(() => expect(said().at(-1)).toContain("The node does not answer."));
+});

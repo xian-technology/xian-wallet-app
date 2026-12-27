@@ -64,6 +64,10 @@ describe("the staking of the account in use", () => {
     await passes(61_000);
     expect(draws).toBeGreaterThan(before);
     expect(mockOverview).toHaveBeenCalledTimes(2);
+    // A date that has come is over: nothing draws again and again.
+    const after = draws;
+    await passes(60_000);
+    expect(draws).toBe(after);
     await unmount();
   });
 
@@ -85,5 +89,17 @@ describe("the staking of the account in use", () => {
     wallet("bob");
     await rerender({});
     expect(result.current).toMatchObject({ overview: undefined, received: undefined, chiRate: null });
+  });
+
+  it("drops an answer about the account before", async () => {
+    let tell = (_: unknown) => {};
+    mockOverview.mockImplementationOnce(() => new Promise((resolve) => { tell = resolve; }));
+    const { result, rerender } = await renderHook(() => useStaking());
+    await passes(0);
+    wallet("bob");
+    await rerender({});
+    await act(async () => tell(overview([null])));
+    await passes(0);
+    expect(result.current).toMatchObject({ overview: overview(), received: "3" });
   });
 });
