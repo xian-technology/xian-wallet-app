@@ -51,7 +51,7 @@ it.each([
   ["success", "content://provider/master.json", false],
   ["success", "file:///documents/master.json", false],
 ] as const)("handles %s for %s and cleans only its own copy", async (outcome, uri, owned) => {
-  if (outcome === "size") mockSize = 100001;
+  if (outcome === "size") mockSize = 2_000_001;
   if (outcome === "read error") mockRead.mockRejectedValueOnce(Error("read failed"));
   if (outcome === "invalid backup") mockAccountSecurity.mockRejectedValueOnce(Error("invalid backup"));
   jest.mocked(Picker.getDocumentAsync).mockResolvedValueOnce({
@@ -61,7 +61,7 @@ it.each([
   await fireEvent.press(screen.getByText("Restore on this device"));
   await fireEvent.press(screen.getByText("Restore master backup"));
   await waitFor(() => {
-    expect(screen.getByText(outcome === "size" ? "Backup exceeds 100 KB." :
+    expect(screen.getByText(outcome === "size" ? "Backup exceeds 2 MB." :
       outcome === "read error" ? "read failed" : outcome === "invalid backup" ? "invalid backup" : "Backup step complete.")).toBeTruthy();
   });
   if (owned) expect(mockDelete).toHaveBeenCalledWith(uri);

@@ -1,5 +1,5 @@
 import {parsePrivateProfiles} from "@xian-tech/client/matrict-product";
-import { AccountUpgradeVault, MasterAccountTransitionDraft, UpgradeError, XianClient, canonicalAccountJson, decodeRuntime, listedAccounts, oldPhraseKeys, oldPrivateKey, readAccountCredential, parseAccountVault, upgradeNotice, withOldAccount, type AccountBackup, type AccountKeyRole, type AccountOperation, type AccountUpgradeStatus, type XianUnsignedTransaction } from "@xian-tech/client";
+import { AccountUpgradeVault, MasterAccountTransitionDraft, UpgradeError, XianClient, canonicalAccountJson, decodeRuntime, listedAccounts, oldPhraseKeys, oldPrivateKey, parseAccountVault, upgradeNotice, withOldAccount, type AccountBackup, type AccountKeyRole, type AccountOperation, type AccountUpgradeStatus, type XianUnsignedTransaction } from "@xian-tech/client";
 /**
  * Mobile wallet controller — portable business logic.
  * This keeps wallet storage semantics aligned with wallet-core while using
@@ -718,7 +718,7 @@ export function createWalletController() {
           let target = sender;
           if (operation === "rotate" || operation === "recover") {
             if (!input.file) throw new Error("Open the current master or recovery backup to replace account keys.");
-            authority = await readAccountCredential(input.file, input.password ?? "", "recovery");
+            authority = await vault.readCredential(input.file, input.password ?? "", "recovery", sender, decryptWalletBackup);
             target = authority.sender;
             if (operation === "rotate" && target !== sender) throw new Error("backup belongs to another account");
             if (authority.chain_id !== chainId) throw new Error("backup belongs to another chain");
@@ -747,7 +747,7 @@ export function createWalletController() {
         if (input.action === "retry") return vault.retry(sender);
         if (input.action === "archive") { await vault.archivePending(sender); return { sender, status: "attempt archived; its keys are retained in case it commits later" }; }
         if (input.action === "restore" || input.action === "activate") {
-          const backup = input.action === "restore" ? await readAccountCredential(input.file ?? "", input.password ?? "", "active") : await vault.active(sender);
+          const backup = input.action === "restore" ? await vault.readCredential(input.file ?? "", input.password ?? "", "active", sender, decryptWalletBackup) : await vault.active(sender);
           if (input.action === "restore") await vault.importActive(backup);
           const latest = (await store.loadState())!;
           const accounts = latest.accounts ?? [];

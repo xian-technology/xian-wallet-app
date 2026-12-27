@@ -210,4 +210,43 @@ describe("the way of an old account to its new keys on the phone", () => {
     await expect(app().getUpgrade()).rejects.toThrow(/locked/);
     expect(await reasonForNewKeys()).toBeNull();
   });
+
+  it("changes the keys from the saved file later, and recovers the account with it on an empty phone", async () => {
+    const network = await imported();
+    const file = JSON.stringify(await saveBackup(), null, 2);
+    await app().sendUpgrade("8.192");
+    network.commit();
+    await app().getUpgrade();
+
+    /** Four steps of Settings, Hybrid account keys. */
+    const newKeys = async (operation: "rotate" | "recover", sender?: string) => {
+      const phone = app();
+      await expect(phone.accountSecurity({ action: "begin", operation, sender, file, password: "not the password" })).rejects.toThrow("That password is not right.");
+      expect(await phone.accountSecurity({ action: "begin", operation, sender, file, password: FILE_PASSWORD })).toEqual({ sender: ADDRESS, ready: false });
+      const master = await phone.accountSecurity({ action: "export", password: FILE_PASSWORD }) as string;
+      await phone.accountSecurity({ action: "verify", password: FILE_PASSWORD, file: master });
+      await phone.accountSecurity({ action: "submit" });
+    };
+    const upgraded = structuredClone(network.records);
+    await newKeys("rotate");
+    expect(network.sent.at(-1)!.payload).toMatchObject({ sender: ADDRESS, function: "rotate" });
+    network.commit();
+    expect(await app().accountSecurity({ action: "status" })).toMatchObject({ status: "active" });
+    await expect(app().accountSecurity({ action: "begin", operation: "rotate", file, password: FILE_PASSWORD })).rejects.toThrow(/not the current keys/);
+
+    const empty = new Network();
+    empty.records = new Map(upgraded);
+    await app().createWallet({ password: PASSWORD });
+    await expect(app().accountSecurity({ action: "begin", operation: "rotate", file, password: FILE_PASSWORD })).rejects.toThrow("backup belongs to another account");
+    await newKeys("recover");
+    expect(empty.sent.at(-1)!.payload).toMatchObject({ sender: ADDRESS, function: "recover" });
+    empty.commit();
+    await app().accountSecurity({ action: "activate", sender: ADDRESS });
+    expect((await pay()).metadata.tx_format).toBe("xian_account_v2");
+    expect(mockDevice.state!.publicKey).toBe(ADDRESS);
+
+    empty.records = upgraded;
+    await app().accountSecurity({ action: "restore", file, password: FILE_PASSWORD });
+    expect((await pay()).metadata.tx_format).toBe("xian_account_v2");
+  }, 60_000);
 });

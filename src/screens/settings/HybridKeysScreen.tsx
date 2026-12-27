@@ -20,13 +20,14 @@ type ActionResult = string | ({
   message?: string;
 } & Partial<Pick<TransactionSubmission, "submitted" | "admission" | "finalized">>);
 
-const MAX_BACKUP_BYTES = 100_000;
+/** A backup file of a whole wallet is larger than that of one account. */
+const MAX_BACKUP_BYTES = 2_000_000;
 
 const OPERATIONS: Record<AccountOperation, { title: string; note: string; replacesKeys: boolean }> = {
   create: { title: "Create a new hybrid account", note: "With its own address", replacesKeys: false },
   enroll: { title: "Upgrade this account", note: "On networks that support it", replacesKeys: false },
-  rotate: { title: "Replace the keys", note: "Needs the current master backup", replacesKeys: true },
-  recover: { title: "Recover the account", note: "Needs the master backup", replacesKeys: true }
+  rotate: { title: "Replace the keys", note: "Needs the current backup file", replacesKeys: true },
+  recover: { title: "Recover the account", note: "Needs its backup file", replacesKeys: true }
 };
 
 function resultText(action: Action, result: Exclude<ActionResult, string>): { tone: Tone; text: string } {
@@ -127,7 +128,10 @@ export function HybridKeysScreen() {
         </Group>
         <Input {...CODE_INPUT} mono label="Account address" value={sender} onChangeText={setSender} />
         {OPERATIONS[operation].replacesKeys && (
-          <Input label="Password of the current backup" value={oldPassword} onChangeText={setOldPassword} secureTextEntry />
+          <>
+            <Txt kind="note" tone="muted">Use the master backup of the account, or the file you saved under “Protect your account”.</Txt>
+            <Input label="Password of the current backup" value={oldPassword} onChangeText={setOldPassword} secureTextEntry />
+          </>
         )}
         {button(OPERATIONS[operation].replacesKeys ? "Choose current backup" : "Prepare keys", "begin")}
       </Step>
@@ -161,7 +165,7 @@ export function HybridKeysScreen() {
 
       <Disclosure title="Restore on this device">
         <Txt kind="note" tone="muted">
-          Connect to the account’s network first, then open its master backup, or an active credential file to restore spending only.
+          Connect to the account’s network first, then open its master backup, the file you saved under “Protect your account”, or an active credential file to restore spending only.
         </Txt>
         <Input label="Password of that backup" value={oldPassword} onChangeText={setOldPassword} secureTextEntry />
         {button("Restore master backup", "restore")}

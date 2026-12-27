@@ -14,7 +14,7 @@ export async function pickWalletBackup(maxBytes?: number) {
   const pickerDirectory = Paths.cache.uri.replace(/\/$/, "") + "/DocumentPicker/";
   try {
     if (maxBytes !== undefined && file.size > maxBytes)
-      throw new Error(`Backup exceeds ${maxBytes / 1000} KB.`);
+      throw new Error(`Backup exceeds ${maxBytes / 1_000_000} MB.`);
     return { name: asset.name, contents: await file.text() };
   } finally {
     // Expo returns a direct cache child on iOS and Android. A provider URI belongs to the user.

@@ -15,6 +15,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
   another way.
 - Before an old account has its new keys, sending, swapping, names, private XIAN
   and requests of sites say so and lead to this step.
+- **Settings, Hybrid account keys** reads the file that was saved under "Protect your
+  account", to change, recover or restore the keys of that account.
 - After you approve a transaction for a site, the message links to it in the
   explorer.
 - Private XIAN turns on with one tap. The profile of the node operator is only
