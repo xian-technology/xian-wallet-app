@@ -39,6 +39,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- The wallet no longer calls the recovery phrase the only way back. An account with new
+  keys opens only with its backup file, and the page with the words says so.
 - On an iPhone, the buttons of all pages no longer go dead when you go back and press
   a tab while the page still slides away.
 - After a transaction got lost on its way, you can send again after ten minutes

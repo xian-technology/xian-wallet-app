@@ -50,6 +50,9 @@ describe("SetupScreen", () => {
     await fireEvent.changeText(screen.getByLabelText("Repeat it"), "secret password");
     await fireEvent.press(screen.getAllByText("Create wallet").at(-1)!);
     await screen.findByText("Save your recovery phrase");
+    // The words don't open an account that got new keys.
+    expect(screen.getByText(/need a backup file of their own/)).toBeTruthy();
+    expect(screen.queryByText(/only way/)).toBeNull();
     return screen;
   };
 

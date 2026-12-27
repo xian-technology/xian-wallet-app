@@ -186,7 +186,7 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
         <Group tone="sealSoft">
           <Row
             title="Save your recovery phrase"
-            note="The only way back after a lost device."
+            note="You need it if you lose this device."
             lead={<RowIcon name="edit-3" tone="sealText" background="bg" />}
             leads="in"
             onPress={() => navigation.navigate("RecoveryPhrase")}

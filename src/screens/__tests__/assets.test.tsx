@@ -114,6 +114,7 @@ describe("home", () => {
   it("reminds of an unsaved recovery phrase until it is saved", async () => {
     wallet({}, { phraseUnsaved: true });
     const screen = await render(<HomeScreen navigation={navigation} route={{} as never} />);
+    expect(screen.queryByText(/only way/)).toBeNull();
     await fireEvent.press(screen.getByText("Save your recovery phrase"));
     expect(mockNavigate).toHaveBeenCalledWith("RecoveryPhrase");
     wallet();

@@ -121,7 +121,7 @@ function PhrasePage({ phrase, onDone }: { phrase: string; onDone: (saved: boolea
   return (
     <StepPage
       title="Save your recovery phrase"
-      lead="These words are the only way back in if you lose this device or forget your password. Write them down in order and never share them."
+      lead="You need these words if you lose this device or forget your password. Write them down in order and never share them. Accounts that get new keys later need a backup file of their own."
       footer={
         <View style={{ flexDirection: "row", gap: 10 }}>
           <Button title="Later" variant="secondary" style={{ flex: 1 }} onPress={() => onDone(false)} />
