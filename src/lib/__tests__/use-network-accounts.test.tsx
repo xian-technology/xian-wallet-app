@@ -58,3 +58,13 @@ it("asks nothing while it does not watch, and stops with it", async () => {
   await wait(60_000);
   expect(meetNetwork).toHaveBeenCalledTimes(1);
 });
+
+it("shows what it learned also if the page changed while it asked", async () => {
+  let answer: (value: { changed: boolean; contradiction: boolean }) => void = () => undefined;
+  meetNetwork.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+  meetNetwork.mockResolvedValue({ changed: false, contradiction: false });
+  const { rerender } = await show(props("a", { hasAddress: false }));
+  await rerender(props("a", { hasAddress: false, watching: false }));
+  await act(async () => { answer({ changed: true, contradiction: false }); });
+  expect(refresh).toHaveBeenCalledTimes(1);
+});

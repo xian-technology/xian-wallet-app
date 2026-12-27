@@ -25,10 +25,11 @@ export function useNetworkAccounts({ controller, network, hasAddress, watching, 
     const look = async () => {
       // Without an answer, what is known stays; the network notice says why.
       const answer = await controller.meetNetwork().catch(() => null);
+      // What it learned is stored by now, so no later answer would say it again.
+      if (answer?.changed) await refresh().catch(() => undefined);
       if (!current) return;
       if (answer) setOdd(answer.contradiction ? network : null);
-      if (answer?.changed) await refresh().catch(() => undefined);
-      if (current) timer = setTimeout(() => void look(), answer && hasAddress ? LOOK_EVERY_MS : ASK_AGAIN_MS);
+      timer = setTimeout(() => void look(), answer && hasAddress ? LOOK_EVERY_MS : ASK_AGAIN_MS);
     };
     void look();
     return () => { current = false; clearTimeout(timer); };
