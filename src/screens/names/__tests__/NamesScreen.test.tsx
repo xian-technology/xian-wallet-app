@@ -61,7 +61,7 @@ beforeEach(() => {
   const state = { publicKey: ACCOUNT, rpcUrl: "http://node", activeNetworkId: "local", networkPresets: [], assetBalances: { currency: "42.5" } };
   mockMaterial.mockImplementation(async () => ({ state, privateKey: "11".repeat(32) }));
   mockUseWallet.mockReturnValue({
-    state, rpc: { nameClient: () => ({}), estimateChi, sendTransaction, getChiRate: async () => 25 },
+    state, rpc: { accountReader: () => ({}), estimateChi, sendTransaction, getChiRate: async () => 25 },
     refreshBalances, showToast, notifyActivityChanged
   });
 });

@@ -136,7 +136,7 @@ function PicturesStep({ flow, step: { name }, busy }: StepProps<"pictures">) {
   const [pictures, setPictures] = useState<NftPicture[] | null>(null);
   useEffect(() => {
     let current = true;
-    void ownedPictures(rpc.nameClient(), account).catch(() => []).then((found) => {
+    void ownedPictures(rpc.accountReader(), account).catch(() => []).then((found) => {
       if (current) setPictures(found);
     });
     return () => { current = false; };

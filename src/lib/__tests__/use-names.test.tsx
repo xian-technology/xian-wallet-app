@@ -15,7 +15,7 @@ import { useNames } from "../use-names";
 
 const offer = { open: true, price: "5", days: 365, approved: "0" };
 const name = (text: string, expires: Date | null = new Date(0)) => ({ name: text, primary: false, expires, avatar: null, image: null });
-const rpc = { nameClient: () => "client" };
+const rpc = { accountReader: () => "client" };
 const wallet = (publicKey: string) => mockUseWallet.mockReturnValue({ rpc, state: { publicKey, rpcUrl: "http://node", activeNetworkId: "local" } });
 const passes = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
 

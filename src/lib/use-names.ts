@@ -40,7 +40,7 @@ export function useNames() {
   /** One read at a time: a node answers only a few such questions at once. Null when it failed. */
   const reload = useCallback((): Promise<AccountNames | null> => queue.run(async () => {
     try {
-      const names = await readNames(rpc.nameClient(), account, key);
+      const names = await readNames(rpc.accountReader(), account, key);
       if (current.current === key) setFound({ key, ...names, error: null });
       return names;
     } catch (caught) {

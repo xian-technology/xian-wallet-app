@@ -1,30 +1,20 @@
-import { nameCalls, nameStanding, ownedPicture, xianName, type NameCall, type NameOffer, type NameStanding, type NftPicture } from "@xian-tech/client";
+import { nameCalls, nameStanding, ownedPicture, xianName, type NameOffer, type NameStanding, type NftPicture } from "@xian-tech/client";
 import { fixedUnits } from "@xian-tech/dex";
-import { errorTap, successTap } from "../../lib/haptics";
 import { nativeSpendShortfall } from "../../lib/native-fee";
-import { chiToSupply, type ChiEstimate, type SendOutcome } from "../../lib/rpc-client";
+import type { SendOutcome } from "../../lib/rpc-client";
+import { sendCall, type SendingPage } from "../../lib/send-call";
 import { rememberName } from "../../lib/storage";
-import {
-  scheduleTransactionStatusToast,
-  showTransactionSentToast,
-  transactionFailed,
-  transactionSucceeded
-} from "../../lib/transaction-notifications";
-import type { useTransactionReview } from "../../lib/transaction-review";
+import { transactionSucceeded } from "../../lib/transaction-notifications";
 import type { useNames } from "../../lib/use-names";
 import type { useTask } from "../../lib/use-task";
-import type { WalletContextValue } from "../../lib/wallet-context";
 import { callOf, CHANGE_TEXT, isApproved, isPaid, type NameChange, type NamesStep } from "./changes";
 
 /** What the actions of the names screen work with. */
-export interface NamesFlow {
-  wallet: Pick<WalletContextValue, "rpc" | "refreshBalances" | "showToast" | "notifyActivityChanged">;
-  dashboardUrl: string | undefined;
+export interface NamesFlow extends SendingPage {
   account: string;
   /** In XIAN; not known before the first answer. */
   balance: string | null | undefined;
   names: ReturnType<typeof useNames>;
-  review: ReturnType<typeof useTransactionReview>;
   run: ReturnType<typeof useTask>["run"];
   /** Where the user is now: an answer that arrives after they went elsewhere is dropped. */
   at: { readonly current: NamesStep };
@@ -46,7 +36,7 @@ export function lookUp(flow: NamesFlow, text: string) {
   const { wallet, account, names, at, go } = flow;
   return flow.run(async () => {
     const from = at.current;
-    const standing = await nameStanding(wallet.rpc.nameClient(), text, account);
+    const standing = await nameStanding(wallet.rpc.accountReader(), text, account);
     if (at.current !== from) return;
     const name = xianName(text) ?? "";
     if (standing === "own") {
@@ -87,7 +77,7 @@ export async function approve(flow: NamesFlow, change: NameChange, { price }: Na
   const from = at.current;
   review.confirm(review.capture());
   setSending(`Approving ${price} XIAN…`);
-  await send(flow, nameCalls.approve(price), APPROVAL_LABELS);
+  await sendCall(flow, nameCalls.approve(price), APPROVAL_LABELS);
   const next = await names.reload();
   if (at.current !== from) return;
   // The price may have risen meanwhile: then the offer shows the new one.
@@ -102,7 +92,7 @@ export async function sendChange(flow: NamesFlow, { change, estimate }: Extract<
   setSending(`${text.sending} ${change.name}…`);
   // First, since the app may be closed before the answer.
   if (change.kind === "register") await rememberName(names.key, change.name);
-  const result = await send(flow, callOf(change), { finalized: text.done, accepted: text.done, failed: text.failed }, estimate);
+  const result = await sendCall(flow, callOf(change), { finalized: text.done, accepted: text.done, failed: text.failed }, { estimate });
   const next = transactionSucceeded(result) ? await stepAfter(names, change.name) : from;
   if (at.current === from) {
     go(next);
@@ -122,34 +112,8 @@ export async function lookUpPicture(flow: NamesFlow, name: string, text: string)
   const from = at.current;
   let picture: NftPicture | null = null;
   await flow.run(async () => {
-    picture = await ownedPicture(wallet.rpc.nameClient(), account, text);
+    picture = await ownedPicture(wallet.rpc.accountReader(), account, text);
     if (!picture) wallet.showToast("This account has no such NFT with a picture on the chain.", "warning");
   });
   if (picture && at.current === from) await openReview(flow, { kind: "picture", name, picture });
-}
-
-/** Sends a call and says in toasts how it went. */
-async function send(flow: NamesFlow, call: NameCall, labels: Partial<typeof APPROVAL_LABELS>, estimate?: ChiEstimate): Promise<SendOutcome> {
-  const { wallet: { showToast, refreshBalances }, dashboardUrl } = flow;
-  const result = await attempt(flow, call, estimate);
-  const sentShown = showTransactionSentToast(showToast, dashboardUrl, result, labels);
-  scheduleTransactionStatusToast(showToast, dashboardUrl, result, sentShown ? 1600 : 0, labels);
-  if (transactionSucceeded(result)) successTap();
-  else if (transactionFailed(result)) errorTap();
-  void refreshBalances();
-  return result;
-}
-
-/** A failure before the transaction left the device is an outcome too. */
-async function attempt({ wallet: { rpc, notifyActivityChanged }, review }: NamesFlow, call: NameCall, estimate?: ChiEstimate): Promise<SendOutcome> {
-  try {
-    const material = await review.loadMaterial();
-    const sender = material.state.publicKey;
-    const chi = chiToSupply(estimate ?? await rpc.estimateChi({ sender, ...call }));
-    const result = await rpc.sendTransaction({ privateKey: material.privateKey, ...call, chi });
-    if (result.txHash && (result.finalized || !transactionFailed(result))) notifyActivityChanged({ ...result, ...call, sender });
-    return result;
-  } catch (error) {
-    return { submitted: false, admission: "unknown", finalized: false, message: error instanceof Error ? error.message : "Not sent." };
-  }
 }

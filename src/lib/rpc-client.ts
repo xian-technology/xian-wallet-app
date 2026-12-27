@@ -359,8 +359,8 @@ export class XianRpcClient {
     return this.client.getState(contract, variable, keys);
   }
 
-  /** For the SDK's questions about names. */
-  nameClient(): NameOwnerClient {
+  /** For the SDK's questions about an account: its names and its staking. */
+  accountReader(): NameOwnerClient {
     this.assertTransportAllowed();
     return this.client;
   }
