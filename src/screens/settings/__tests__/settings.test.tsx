@@ -79,7 +79,7 @@ beforeEach(() => {
 
 describe("the settings root", () => {
   it.each([
-    ["Accounts", "Accounts"], ["Names", "Names"], ["Contacts", "Contacts"], ["Recovery phrase", "RecoveryPhrase"], ["Private key", "PrivateKey"],
+    ["Accounts", "Accounts"], ["Names", "Names"], ["Staking", "Staking"], ["Contacts", "Contacts"], ["Recovery phrase", "RecoveryPhrase"], ["Private key", "PrivateKey"],
     ["Encrypted backup", "Backup"], ["Hybrid account keys", "HybridKeys"], ["Networks", "Networks"], ["Appearance", "Appearance"], ["Auto-lock", "AutoLock"], ["Currency", "Currency"],
     ["Remove wallet", "RemoveWallet"]
   ])("leads from %s to its own page", async (row, page) => {
@@ -94,6 +94,12 @@ describe("the settings root", () => {
     for (const value of ["2", "Local node", "Dark", "Not saved yet", "After 5 minutes", "USD"]) {
       expect(screen.getByText(value)).toBeTruthy();
     }
+  });
+
+  it("reminds of stake that is free", async () => {
+    mockUseWallet.mockReturnValue({ ...mockUseWallet(), stakeToFetch: "1234.5" });
+    const screen = await render(<SettingsScreen navigation={nav} route={route()} />);
+    expect(screen.getByText("1,234.5 XIAN free")).toBeTruthy();
   });
 
   it("offers no recovery phrase to a wallet that has none", async () => {

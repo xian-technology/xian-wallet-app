@@ -38,6 +38,7 @@ import { BackupScreen } from "./src/screens/settings/BackupScreen";
 import { ContactsScreen } from "./src/screens/settings/ContactsScreen";
 import { CurrencyScreen } from "./src/screens/settings/CurrencyScreen";
 import { NamesScreen } from "./src/screens/names/NamesScreen";
+import { StakingScreen } from "./src/screens/staking/StakingScreen";
 import { needsNewKeys } from "./src/components/NeedsNewKeys";
 import { ProtectScreen } from "./src/screens/ProtectScreen";
 import { HybridKeysScreen } from "./src/screens/settings/HybridKeysScreen";
@@ -56,6 +57,7 @@ const SendPage = needsNewKeys(SendScreen);
 const SwapPage = needsNewKeys(TradeScreen);
 const ContractCallPage = needsNewKeys(AdvancedTxScreen);
 const NamesPage = needsNewKeys(NamesScreen);
+const StakingPage = needsNewKeys(StakingScreen);
 
 const tabIcon = (name: IconName) => ({ color }: { color: string }) => <Icon name={name} size={21} color={color} />;
 
@@ -147,6 +149,7 @@ function AppNavigator() {
       <Stack.Screen name="AdvancedTx" component={ContractCallPage} options={{ title: "Contract call" }} />
       <Stack.Screen name="Accounts" component={AccountsScreen} />
       <Stack.Screen name="Names" component={NamesPage} />
+      <Stack.Screen name="Staking" component={StakingPage} />
       <Stack.Screen name="Contacts" component={ContactsScreen} />
       <Stack.Screen name="RecoveryPhrase" component={RecoveryPhraseScreen} options={{ title: "Recovery phrase" }} />
       <Stack.Screen name="PrivateKey" component={PrivateKeyScreen} options={{ title: "Private key" }} />

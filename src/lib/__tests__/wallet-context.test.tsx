@@ -25,6 +25,8 @@ const mockSuccessTap = jest.fn();
 jest.mock("../haptics", () => ({ successTap: () => mockSuccessTap() }));
 const mockLoadIcons = jest.fn(async (state: unknown) => state);
 jest.mock("../asset-icons", () => ({ loadMissingAssetIcons: (state: unknown) => mockLoadIcons(state) }));
+const mockStakeToFetch = jest.fn(async (): Promise<string | null> => null);
+jest.mock("@xian-tech/client", () => ({ ...jest.requireActual("@xian-tech/client"), stakeToFetch: () => mockStakeToFetch() }));
 jest.mock("../network-client", () => ({ rpcClientForState: ({ rpcUrl }: { rpcUrl: string }) => mockNodes[rpcUrl] }));
 
 const mockSavePreferences = jest.fn(async (_: object) => undefined);
@@ -33,7 +35,7 @@ jest.mock("../preferences", () => ({ DEFAULT_PREFERENCES: {}, loadPreferences: a
 let mockWallet: unknown = null;
 let mockSession: { expiresAt: number } | null;
 /** Each node's answers, given when the test says so. */
-const mockNodes: Record<string, { getMultipleBalanceResults: jest.Mock; signingChainId: jest.Mock; lookupAccount: jest.Mock; watchTransfers: jest.Mock }> = {};
+const mockNodes: Record<string, { getMultipleBalanceResults: jest.Mock; signingChainId: jest.Mock; lookupAccount: jest.Mock; watchTransfers: jest.Mock; accountReader?: () => object }> = {};
 
 const seen: unknown[] = [];
 let wallet: ReturnType<typeof useWallet>;
@@ -143,6 +145,16 @@ describe("what belongs to one network and account", () => {
     expect(xian()).toBe("500");
     await show(next);
     expect(xian()).toBeUndefined();
+  });
+
+  it("knows of stake that is free", async () => {
+    node("a");
+    mockNodes.a!.accountReader = () => ({});
+    mockStakeToFetch.mockResolvedValue("5.5");
+    mockWallet = on("a");
+    await render(<WalletProvider><Page /></WalletProvider>);
+    await wait(0);
+    expect(wallet.stakeToFetch).toBe("5.5");
   });
 
   /** A node that has yet to answer for the icon of a token. */

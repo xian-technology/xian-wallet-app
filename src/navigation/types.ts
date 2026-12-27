@@ -25,6 +25,7 @@ export type RootStackParamList = {
   ManageAssets: undefined;
   Accounts: undefined;
   Names: undefined;
+  Staking: undefined;
   Contacts: undefined;
   RecoveryPhrase: undefined;
   PrivateKey: undefined;

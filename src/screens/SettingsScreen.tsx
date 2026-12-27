@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Linking, View } from "react-native";
 import Constants from "expo-constants";
+import { stakeAmountText } from "@xian-tech/client";
 import { Button } from "../components/Button";
 import { Group, Row, ToggleRow } from "../components/Row";
 import { Screen } from "../components/Screen";
@@ -66,7 +67,7 @@ function BiometricRow() {
 }
 
 export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
-  const { state, controller, refresh, prefs, accountProfile } = useWallet();
+  const { state, controller, refresh, prefs, accountProfile, stakeToFetch } = useWallet();
   const { busy, run } = useTask();
   const explorer = state.dashboardUrl?.replace(/\/+$/, "");
   const count = (items: unknown[]) => (items.length > 0 ? String(items.length) : undefined);
@@ -82,6 +83,13 @@ export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
       <Group title="Wallet">
         <Row title="Accounts" icon="users" value={count(state.accounts)} leads="in" onPress={() => navigation.navigate("Accounts")} />
         <Row title="Names" icon="tag" value={accountProfile?.name ?? undefined} leads="in" onPress={() => navigation.navigate("Names")} />
+        <Row
+          title="Staking"
+          icon="layers"
+          attention={stakeToFetch ? `${stakeAmountText(stakeToFetch)} XIAN free` : undefined}
+          leads="in"
+          onPress={() => navigation.navigate("Staking")}
+        />
         <Row title="Contacts" icon="book" value={count(state.contacts)} leads="in" onPress={() => navigation.navigate("Contacts")} />
         <Row title="Private XIAN" icon="shield" leads="in" onPress={() => navigation.navigate("PrivatePayments", { section: "manage" })} />
       </Group>

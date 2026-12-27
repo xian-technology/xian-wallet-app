@@ -82,6 +82,19 @@ export function TokenDetailScreen({ route, navigation }: RootStackScreenProps<"T
         />
       </Card>
 
+      {native && (
+        <Group>
+          <Row
+            title="Staking"
+            note="Stake XIAN and get a part of the network's fees"
+            noteLines={2}
+            icon="layers"
+            leads="in"
+            onPress={() => navigation.navigate("Staking")}
+          />
+        </Group>
+      )}
+
       <Group>
         <Row
           title="Decimals shown"

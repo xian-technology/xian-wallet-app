@@ -101,6 +101,16 @@ describe("home", () => {
     expect(mockNavigate).toHaveBeenLastCalledWith("Trade");
   });
 
+  it("reminds of stake that is free until it is in the wallet", async () => {
+    mockUseWallet.mockReturnValue({ ...mockUseWallet(), stakeToFetch: "1234.5" });
+    const screen = await render(<HomeScreen navigation={navigation} route={{} as never} />);
+    await fireEvent.press(screen.getByText("1,234.5 XIAN are free"));
+    expect(mockNavigate).toHaveBeenCalledWith("Staking");
+    wallet();
+    await screen.rerender(<HomeScreen navigation={navigation} route={{} as never} />);
+    expect(screen.queryByText(/are free/)).toBeNull();
+  });
+
   it("reminds of an unsaved recovery phrase until it is saved", async () => {
     wallet({}, { phraseUnsaved: true });
     const screen = await render(<HomeScreen navigation={navigation} route={{} as never} />);
@@ -183,6 +193,8 @@ describe("one asset", () => {
     await waitFor(() => expect(goBack).toHaveBeenCalled());
     expect(savedState().watchedAssets).toEqual([xian]);
     const native = await render(<TokenDetailScreen navigation={navigation} route={{ params: { contract: "currency" } } as never} />);
+    await fireEvent.press(native.getByText("Staking"));
+    expect(mockNavigate).toHaveBeenCalledWith("Staking");
     expect(native.queryByText("Remove from my list")).toBeNull();
   });
 });

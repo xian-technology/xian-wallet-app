@@ -1,6 +1,6 @@
 import React from "react";
 import { Pressable, View } from "react-native";
-import { upgradeNotice } from "@xian-tech/client";
+import { stakeAmountText, upgradeNotice } from "@xian-tech/client";
 import { AddressChip } from "../components/Address";
 import { Amount } from "../components/Amount";
 import { Empty } from "../components/Banner";
@@ -72,7 +72,7 @@ function ActionTile({ icon, label, showLabel, onPress, blocked }: ActionTileProp
 }
 
 export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
-  const { state, prefs, networkStatus, accountProfile, upgrade, checkNetwork, refresh, refreshBalances, showToast } = useWallet();
+  const { state, prefs, networkStatus, accountProfile, upgrade, stakeToFetch, checkNetwork, refresh, refreshBalances, showToast } = useWallet();
   const colors = useColors();
   const styles = useStyles();
   const dex = useDexAvailability();
@@ -165,6 +165,19 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
             lead={<RowIcon name="shield" tone="sealText" background="bg" />}
             leads="in"
             onPress={() => navigation.navigate("Protect")}
+          />
+        </Group>
+      )}
+
+      {stakeToFetch && (
+        <Group tone="sealSoft">
+          <Row
+            title={`${stakeAmountText(stakeToFetch)} XIAN are free`}
+            note="You took this stake out. Move it to your wallet."
+            noteLines={2}
+            lead={<RowIcon name="layers" tone="sealText" background="bg" />}
+            leads="in"
+            onPress={() => navigation.navigate("Staking")}
           />
         </Group>
       )}

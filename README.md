@@ -42,6 +42,7 @@ flowchart LR
 | Activity | `Activity` | the history the network keeps, and what this device sent, with signed private payments |
 | Pay and receive privately | `PrivatePayments` | native XIAN with one-time invoices; see [Private XIAN](#private-xian) |
 | Names and pictures | `names/` screens | register, renew and show XSC-006 names |
+| Staking | `staking/` screens | stake with a validator, collect rewards, take out |
 | Connect websites | `Apps` | pair by QR code or `wc:` URI, approve exactly the scopes shown, disconnect sessions |
 | Call any contract | `AdvancedTx` | loads the methods, checks the arguments, estimates chi |
 | Networks | **Settings → Networks** | RPC and dashboard presets |
@@ -156,7 +157,7 @@ it hides the code only when the node refuses the address.
 ## Key Directories
 
 - `App.tsx`, `index.ts` — root component and Expo entrypoint
-- `src/screens/` — one file per screen, with `settings/` and `names/`
+- `src/screens/` — one file per screen, with `settings/`, `names/` and `staking/`
 - `src/navigation/` — stack and tab navigators
 - `src/components/` — shared UI (`Screen`, `Card`, `Row`, `Button`, `Sheet`, …);
   screens are built from these and set no colours or fonts of their own

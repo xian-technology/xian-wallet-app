@@ -40,6 +40,7 @@ import { toastTime } from "./toast-time";
 import type { ReceivedAmount } from "./transfer-feed";
 import { useAccountProfile } from "./use-account-profile";
 import { useLiveBalances } from "./use-live-balances";
+import { useStakeToFetch } from "./use-stake-to-fetch";
 import { useUpgrade } from "./use-upgrade";
 import { useNetworkStatus, type NetworkStatus } from "./use-network-status";
 
@@ -110,6 +111,8 @@ export interface WalletContextValue {
   checkNetwork: () => Promise<NetworkStatus>;
   /** The account in use, by its name on the network. */
   accountProfile: NamedAccount | null;
+  /** Taken out stake that is free and waits to be moved to the wallet, in XIAN. */
+  stakeToFetch: string | null;
   /** Where an account from the old network stands on its way to new keys; null until the network answered. */
   upgrade: WalletUpgrade | null;
   checkUpgrade: () => Promise<WalletUpgrade | null>;
@@ -323,6 +326,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const open = state.unlocked && state.hasWallet && !state.loading;
   const { networkStatus, checkNetwork } = useNetworkStatus(rpcRef.current, open);
   const accountProfile = useAccountProfile(rpcRef.current, state.publicKey, state.activeNetworkId, open, state.assetBalances);
+  const stakeFree = useStakeToFetch(rpcRef.current, state.publicKey, state.activeNetworkId, open, state.assetBalances);
 
   const { upgrade, checkUpgrade } = useUpgrade({
     controller, account: balanceOwner(state), address: state.publicKey, watching: open && networkStatus === "ready", refresh
@@ -356,6 +360,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         networkStatus,
         checkNetwork,
         accountProfile,
+        stakeToFetch: stakeFree,
         upgrade,
         checkUpgrade,
         refresh,
