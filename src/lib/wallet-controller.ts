@@ -1,5 +1,5 @@
 import {parsePrivateProfiles} from "@xian-tech/client/matrict-product";
-import { ACCOUNT_TEXT, AccountUpgradeVault, MasterAccountTransitionDraft, UpgradeError, XianAccount, XianClient, accountWith, askNetwork, canonicalAccountJson, exportAccountMaster, decodeRuntime, freePlace, missingAddressText, newAccountOf, nextAccount, oldPhraseKeys, oldPrivateKey, parseAccountVault, parseKnownChains, privateKeyAccount, upgradeNotice, withNetworkFacts, withShownAddress, withUsableAddress, type AccountBackup, type AccountKeyRole, type AccountOperation, type AccountUpgradeStatus, type KeyChangeStatus, type StoredWalletAccount, type XianSigner, type XianUnsignedTransaction } from "@xian-tech/client";
+import { ACCOUNT_TEXT, AccountUpgradeVault, MasterAccountTransitionDraft, UpgradeError, XianAccount, XianClient, accountWith, askNetwork, canonicalAccountJson, exportAccountMaster, decodeRuntime, freePlace, missingNewAccounts, newAccountOf, nextAccount, oldPhraseKeys, oldPrivateKey, parseAccountVault, parseKnownChains, privateKeyAccount, uncheckedAddressText, upgradeNotice, withNetworkFacts, withNewAccounts, withShownAddress, withUsableAddress, type AccountBackup, type AccountKeyRole, type AccountOperation, type AccountUpgradeStatus, type KeyChangeStatus, type StoredWalletAccount, type XianSigner, type XianUnsignedTransaction } from "@xian-tech/client";
 /**
  * Mobile wallet controller — portable business logic.
  * This keeps wallet storage semantics aligned with wallet-core while using
@@ -278,9 +278,9 @@ function identitySigner(state: Identity, privateKey: string, sessionKey: string)
   return signer;
 }
 
-/** The address in use, or why there is none on this network. */
+/** The address in use once the network has confirmed it, or why it can't be used. */
 function requireAddress(state: StoredWalletState): string {
-  const missing = missingAddressText(state);
+  const missing = uncheckedAddressText(state);
   if (missing) throw new Error(missing);
   return state.publicKey;
 }
@@ -323,6 +323,7 @@ export async function signWalletTransaction(client: XianClient, privateKey: stri
   return accountOperations.run(async () => {
     const material = await loadUnlockedWalletMaterial();
     if (!material?.signer || material.privateKey !== privateKey || material.state.publicKey !== tx.payload.sender) throw new Error("wallet locked or selected account changed");
+    requireAddress(material.state);
     const vault = mobileAccountVault(material, client);
     try {
       return await vault.sign(tx, material.signer);
@@ -344,7 +345,7 @@ export async function reasonNotReady(): Promise<string | null> {
   const material = await loadUnlockedWalletMaterial();
   if (!material) return null;
   const { state } = material;
-  return missingAddressText(state) ?? accountOperations.run(async () => notReadyReason(
+  return uncheckedAddressText(state) ?? accountOperations.run(async () => notReadyReason(
     mobileAccountVault(material, new XianClient({ rpcUrl: state.rpcUrl })), state));
 }
 
@@ -364,6 +365,31 @@ async function openNetwork() {
   return { material, client, chainId: async () => requireConfiguredChain(await client.getChainId(), expectedChainId) };
 }
 
+/** The accounts of the phrase, for `askNetwork` and its like. The screen paints first: the work blocks it. */
+const phraseWork = ({ mnemonic, sessionKey }: UnlockedWalletMaterial) => ({
+  phraseSeed: async () => {
+    if (!mnemonic) return null;
+    await letScreenPaint();
+    return mnemonicToSeed(mnemonic);
+  },
+  encrypt: async (secret: string) => encryptPrivateKeyWithSessionKey(secret, sessionKey)
+});
+
+/** Gives the accounts of an earlier version their new addresses, without a network. Whether it changed any. */
+async function addNewAccounts(): Promise<boolean> {
+  return accountOperations.run(async () => {
+    const material = await loadUnlockedWalletMaterial(), generation = sessionGeneration;
+    if (!material) return false;
+    const missing = await missingNewAccounts({ wallet: material.state, ...phraseWork(material) });
+    if (Object.keys(missing).length === 0) return false;
+    await updateWalletState((current) => {
+      if (generation !== sessionGeneration) throw new Error("wallet changed while looking for its accounts");
+      return withNewAccounts(current, missing);
+    });
+    return true;
+  });
+}
+
 /**
  * Asks the network which addresses are of use there, and puts the one of the account in use in
  * place. Without an answer it throws, and everything stays as it was learned before.
@@ -371,16 +397,11 @@ async function openNetwork() {
 export async function meetNetwork(): Promise<{ changed: boolean; contradiction: boolean }> {
   return accountOperations.run(async () => {
     const { material, client, chainId } = await openNetwork();
-    const { state, mnemonic, sessionKey } = material;
+    const { state, sessionKey } = material;
     const generation = sessionGeneration, network = networkContext(state), before = JSON.stringify(state);
     const facts = await askNetwork({
       client, chainId: await chainId(), wallet: state,
-      phraseSeed: async () => {
-        if (!mnemonic) return null;
-        await letScreenPaint();
-        return mnemonicToSeed(mnemonic);
-      },
-      encrypt: (secret) => encryptPrivateKeyWithSessionKey(secret, sessionKey),
+      ...phraseWork(material),
       vault: storedVault(state, sessionKey)
     });
     const next = await updateWalletState((current) => {
@@ -696,6 +717,7 @@ export function createWalletController() {
 
   return {
     exportWallet,
+    addNewAccounts,
     meetNetwork,
 
     /** Where the active account stands on its way to new keys, and goes on where it stopped. */

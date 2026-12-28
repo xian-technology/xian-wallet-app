@@ -204,6 +204,7 @@ describe("the way of an old account to its new keys on the phone", () => {
   it("changes nothing on a network without the list, and says other errors as they are", async () => {
     const network = await imported();
     network.policy = mockDevice.state!.knownChains = null as never;
+    await app().meetNetwork();
     expect((await pay()).metadata).toEqual({ signature: expect.any(String) });
     expect(await reasonNotReady()).toBeNull();
     network.policy = { version: 1, enrollment_open: true, transition_chi: 1000 };
@@ -277,14 +278,14 @@ describe("a new account on the phone", () => {
   let network: Network;
   beforeEach(() => { network = new Network(); network.listed.clear(); });
 
-  it("has its address after the first contact, sends like any other, and comes back from twelve words", async () => {
+  it("has its address before the first contact, sends like any other, and comes back from twelve words", async () => {
     const { mnemonic } = await app().createWallet({ password: PASSWORD });
     expect(mnemonic!.split(" ")).toHaveLength(12);
-    expect(shown()).toEqual({ publicKey: "", missing: ACCOUNT_TEXT.waiting, list: [["Account 1", undefined]] });
-    expect(await loadUnlockedWalletMaterial()).toMatchObject({ privateKey: "", signer: null });
-    expect(await reasonNotReady()).toBe(ACCOUNT_TEXT.waiting);
-    await expect(app().accountSecurity({ action: "receive" })).rejects.toThrow(ACCOUNT_TEXT.waiting);
-    await expect(app().getUpgrade()).rejects.toThrow(ACCOUNT_TEXT.waiting);
+    expect(shown()).toEqual({ publicKey: NEW(0, mnemonic), missing: null, list: [["Account 1", NEW(0, mnemonic)]] });
+    // An old network might need another address, so nothing is signed before it answered.
+    expect(await reasonNotReady()).toBe(ACCOUNT_TEXT.unmet);
+    await expect(pay()).rejects.toThrow(ACCOUNT_TEXT.unmet);
+    await expect(app().getUpgrade()).rejects.toThrow(ACCOUNT_TEXT.unmet);
 
     await app().meetNetwork();
     expect(shown()).toEqual({ publicKey: NEW(0, mnemonic), missing: null, list: [["Account 1", NEW(0, mnemonic)]] });
@@ -379,7 +380,7 @@ describe("a new account on the phone", () => {
     const file = await app().exportWallet(FILE_PASSWORD);
     mockDevice.state = mockDevice.session = null;
     await app().importWalletBackup(file, FILE_PASSWORD);
-    expect(shown().publicKey).toBe("");
+    expect(shown().publicKey).toBe(NEW(1));
     network.asked = [];
     await app().meetNetwork();
     // The file knows the network, so nothing is looked for a second time.
@@ -393,6 +394,12 @@ describe("a new account on the phone", () => {
     const { newAccount: _, ...old } = account!;
     mockDevice.state = { ...state!, publicKey: old.publicKey, encryptedPrivateKey: old.encryptedPrivateKey, accounts: [old], phraseIsNew: undefined };
     mockDevice.session = { ...session!, publicKey: old.publicKey } as StoredUnlockedSession;
+    expect(shown().publicKey).toBe(old.publicKey);
+    network.down = true;
+    expect(await app().addNewAccounts()).toBe(true);
+    expect(await app().addNewAccounts()).toBe(false);
+    expect(shown().publicKey).toBe(NEW(0));
+    network.down = false;
     await app().meetNetwork();
     expect(shown().publicKey).toBe(NEW(0));
     expect((await pay()).payload.sender).toBe(NEW(0));

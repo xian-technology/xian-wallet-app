@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
+import { withShownAddress } from "@xian-tech/client";
 import type {
   StoredBiometricSessionKey,
   StoredUnlockedSession,
@@ -139,6 +140,15 @@ import {
   parseWalletBackupJson,
   WALLET_BACKUP_KDF_ITERATIONS,
 } from "../wallet-backup";
+
+/** The network in use is an old one, where accounts have private keys. */
+function meetOldNetwork(): void {
+  const { id, rpcUrl } = mockStoredState!.networkPresets.find((preset) => preset.id === mockStoredState!.activeNetworkId)!;
+  mockStoredState = withShownAddress({
+    ...mockStoredState!, lastChains: { [id]: { rpcUrl, chainId: "old-1" } },
+    knownChains: { "old-1": { strict: false, old: [], shown: {}, searched: true } }
+  });
+}
 
 describe("wallet-controller", () => {
   beforeEach(() => {
@@ -420,6 +430,7 @@ describe("wallet-controller", () => {
       password: "secret123",
       mnemonic: VALID_MNEMONIC
     });
+    meetOldNetwork();
     await expect(controller.revealPrivateKey("secret123")).resolves.toBe(
       "b3aee0ed179a18a754136d3d134c03e9c1ad97eb2e9912401dc2d9ffc96882e0"
     );
@@ -437,6 +448,7 @@ describe("wallet-controller", () => {
       password: "secret123",
       mnemonic: VALID_MNEMONIC
     });
+    meetOldNetwork();
     const primaryPrivateKey = await controller.revealPrivateKey("secret123");
 
     await controller.addAccount();

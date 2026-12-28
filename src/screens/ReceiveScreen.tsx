@@ -3,7 +3,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import { ActivityIndicator, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import QRCode from "react-native-qrcode-svg";
-import { TransportError } from "@xian-tech/client";
+import { ACCOUNT_TEXT, TransportError } from "@xian-tech/client";
 import { AddressBlock } from "../components/Address";
 import { MissingAddress } from "../components/MissingAddress";
 import { Banner, Empty } from "../components/Banner";
@@ -22,12 +22,12 @@ function useReceiveAddress() {
   const { state, networkStatus, controller } = useWallet();
   const [checked, setChecked] = useState<{ key: string; address?: string; error?: Error }>();
   // A node that comes back is asked again.
-  const key = JSON.stringify([state.unlocked, state.rpcUrl, state.activeNetworkId, state.publicKey, networkStatus]);
+  const key = JSON.stringify([state.unlocked, state.rpcUrl, state.activeNetworkId, state.publicKey, state.addressUnchecked, networkStatus]);
 
   useFocusEffect(useCallback(() => {
     let current = true;
     setChecked(undefined);
-    if (controller && state.unlocked) {
+    if (controller && state.unlocked && !state.addressUnchecked) {
       controller.accountSecurity({ action: "receive" }).then(address => {
         if (current && typeof address === "string" && address === state.publicKey)
           setChecked({ key, address });
@@ -36,11 +36,11 @@ function useReceiveAddress() {
       });
     }
     return () => { current = false; };
-  }, [controller, key, state.publicKey, state.unlocked]));
+  }, [controller, key, state.addressUnchecked, state.publicKey, state.unlocked]));
 
   const { address: confirmed, error } = checked?.key === key ? checked : {};
   // The node knows whether this wallet's keys still control the address. One that cannot be asked refuses nothing.
-  const unanswered = error ? error instanceof TransportError : networkStatus === "unreachable";
+  const unanswered = error ? error instanceof TransportError : state.addressUnchecked || networkStatus === "unreachable";
   const address = confirmed ?? (state.unlocked && unanswered ? state.publicKey : undefined);
   return { address, confirmed, error };
 }
@@ -125,7 +125,7 @@ export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
       </Enter>
       {!confirmed && (
         <Banner tone="warning">
-          The network cannot be reached, so your address is not checked. Check it again before you get paid if you changed its keys on another device.
+          {state.addressUnchecked ? ACCOUNT_TEXT.unchecked : ACCOUNT_TEXT.unreachable}
         </Banner>
       )}
       {more(true)}

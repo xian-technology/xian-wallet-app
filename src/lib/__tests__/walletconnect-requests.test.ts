@@ -1,6 +1,12 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
 const MOCK_ACCOUNT = "ab".repeat(32);
+/** A network that the wallet has met. */
+const MOCK_MET = {
+  activeNetworkId: "local",
+  networkPresets: [{ id: "local", name: "Local", rpcUrl: "http://127.0.0.1:26657", chainId: "xian-1" }],
+  knownChains: { "xian-1": { strict: true, old: [], shown: {}, searched: true } },
+};
 const MOCK_CHAIN_ID = "xian-devnet-1";
 
 type Handler = (event: unknown) => void;
@@ -68,7 +74,7 @@ jest.mock(
   "@xian-tech/client",
   () => ({
     createXianMessageSigningPayload: jest.fn(() => "payload"),
-    missingAddressText: jest.requireActual<typeof import("@xian-tech/client")>("@xian-tech/client").missingAddressText,
+    uncheckedAddressText: jest.requireActual<typeof import("@xian-tech/client")>("@xian-tech/client").uncheckedAddressText,
   }));
 jest.mock(
   "@xian-tech/provider",
@@ -101,7 +107,7 @@ jest.mock("../wallet-controller", () => ({
     state: {
       publicKey: MOCK_ACCOUNT,
       rpcUrl: "http://127.0.0.1:26657",
-      networkPresets: [],
+      ...MOCK_MET,
       trustedDappPolicies: [],
     },
     privateKey: "11".repeat(32),
@@ -202,7 +208,7 @@ const mockActivity = jest.requireMock("../local-activity") as Record<string, jes
 const WALLET_STATE = {
   publicKey: MOCK_ACCOUNT,
   rpcUrl: "http://127.0.0.1:26657",
-  networkPresets: [],
+  ...MOCK_MET,
   trustedDappPolicies: [],
 };
 
@@ -623,7 +629,10 @@ describe("WalletConnect request resolution", () => {
       throw new Error("RPC down");
     });
     mockController.loadUnlockedWalletMaterial.mockImplementationOnce((async () => ({
-      state: { ...WALLET_STATE, activeNetworkId: "net", networkPresets },
+      state: {
+        ...WALLET_STATE, activeNetworkId: "net", networkPresets, lastChains: { net: { chainId: MOCK_CHAIN_ID } },
+        knownChains: { [MOCK_CHAIN_ID]: MOCK_MET.knownChains["xian-1"] }
+      },
       privateKey: "11".repeat(32),
       signer: { address: MOCK_ACCOUNT, signMessage: () => "signature" },
     })) as never);
@@ -774,16 +783,16 @@ describe("WalletConnect request resolution", () => {
     expect(getWalletConnectState().requests.some(({ id }) => id === 9_001)).toBe(false);
   });
 
-  it("connects no app while the account has no address, and tells why", async () => {
+  it("connects no app before the network has confirmed the address, and tells why", async () => {
     const told = jest.fn(), stop = onSiteRefused(told);
-    mockStorage.loadWalletState!.mockImplementationOnce((async () => ({ ...WALLET_STATE, publicKey: "" })) as never);
+    mockStorage.loadWalletState!.mockImplementationOnce((async () => ({ ...WALLET_STATE, knownChains: {} })) as never);
     mockPolicy.buildXianApprovedNamespaces!.mockClear();
     mockRejectSession.mockClear();
     mockHandlers.get("session_proposal")!({ id: 9_002, params: { proposer: { metadata: { name: "Dapp" } } } });
     for (let i = 0; i < 20 && !mockRejectSession.mock.calls.length; i++) await new Promise((resolve) => setTimeout(resolve, 5));
     stop();
     expect(mockRejectSession).toHaveBeenCalledWith(expect.objectContaining({ id: 9_002 }));
-    expect(told).toHaveBeenCalledWith(expect.stringContaining("as soon as the wallet has reached the network once"));
+    expect(told).toHaveBeenCalledWith(expect.stringContaining("has not reached this network yet"));
     expect(mockPolicy.buildXianApprovedNamespaces).not.toHaveBeenCalled();
     expect(getWalletConnectState().proposals.some(({ id }) => id === 9_002)).toBe(false);
   });

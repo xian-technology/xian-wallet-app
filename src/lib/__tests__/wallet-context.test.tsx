@@ -9,7 +9,7 @@ const START = 1_800_000_000_000;
 const mockExtend = jest.fn(async (): Promise<number | null> => Date.now() + 300_000);
 
 jest.mock("../wallet-controller", () => ({
-  createWalletController: () => ({ meetNetwork: () => mockMeetNetwork() }),
+  createWalletController: () => ({ addNewAccounts: async () => false, meetNetwork: () => mockMeetNetwork() }),
   extendUnlockedSession: () => mockExtend(),
   loadUnlockedWalletMaterial: async () => mockSession
 }));

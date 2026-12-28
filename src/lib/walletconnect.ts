@@ -12,7 +12,7 @@ import { getSdkError } from "@walletconnect/utils";
 import { WalletKit, type WalletKitTypes } from "@reown/walletkit";
 import {
   createXianMessageSigningPayload,
-  missingAddressText,
+  uncheckedAddressText,
   type PreparedTransaction,
   type TransactionSubmission
 } from "@xian-tech/client";
@@ -310,7 +310,8 @@ async function executionContext(expectedChainId?: string): Promise<{
     throw new Error("wallet is locked");
   }
   const { state, privateKey, signer } = material;
-  if (!signer) throw new Error(missingAddressText(state)!);
+  const missing = uncheckedAddressText(state);
+  if (missing || !signer) throw new Error(missing ?? "wallet account is unavailable");
   const rpc = rpcClientForState(state);
   const chainId = await activeChainIdForState(state, rpc);
   if (expectedChainId && expectedChainId !== chainId) {
@@ -572,7 +573,7 @@ async function approvedNamespacesForProposal(
   if (!state) {
     throw new Error("wallet is not configured");
   }
-  const missing = missingAddressText(state);
+  const missing = uncheckedAddressText(state);
   if (missing) {
     announceRefusal(missing);
     throw new Error(missing);

@@ -1,19 +1,19 @@
 import { act, renderHook } from "@testing-library/react-native";
 import { ACCOUNT_TEXT } from "@xian-tech/client";
-import { useNetworkAccounts } from "../use-network-accounts";
+import { useNetworkAccounts, type AddressState } from "../use-network-accounts";
 
-const meetNetwork = jest.fn();
+const meetNetwork = jest.fn(), addNewAccounts = jest.fn(async () => false);
 const refresh = jest.fn(async () => undefined);
-const props = (network: string, { hasAddress = true, watching = true } = {}) => ({ controller: { meetNetwork }, network, hasAddress, watching, refresh });
+const props = (network: string, { address = "checked" as AddressState, open = true, watching = true } = {}) => ({ controller: { addNewAccounts, meetNetwork }, network, address, open, watching, refresh });
 const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
 const show = (initialProps: ReturnType<typeof props>) => renderHook((p: ReturnType<typeof props>) => useNetworkAccounts(p), { initialProps });
 
 beforeEach(() => { jest.useFakeTimers(); jest.clearAllMocks(); });
 afterEach(() => jest.useRealTimers());
 
-it("asks soon again while there is no address, and reads the wallet again when something changed", async () => {
+it.each(["none", "unchecked"] as const)("asks soon again while the address is %s, and reads the wallet again when something changed", async (address) => {
   meetNetwork.mockRejectedValueOnce(new Error("down")).mockResolvedValue({ changed: true, contradiction: false });
-  const { rerender } = await show(props("a", { hasAddress: false }));
+  const { rerender } = await show(props("a", { address }));
   await wait(0);
   expect(refresh).not.toHaveBeenCalled();
   await wait(5_000);
@@ -63,8 +63,19 @@ it("shows what it learned also if the page changed while it asked", async () => 
   let answer: (value: { changed: boolean; contradiction: boolean }) => void = () => undefined;
   meetNetwork.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
   meetNetwork.mockResolvedValue({ changed: false, contradiction: false });
-  const { rerender } = await show(props("a", { hasAddress: false }));
-  await rerender(props("a", { hasAddress: false, watching: false }));
+  const { rerender } = await show(props("a", { address: "unchecked" }));
+  await rerender(props("a", { address: "unchecked", watching: false }));
   await act(async () => { answer({ changed: true, contradiction: false }); });
   expect(refresh).toHaveBeenCalledTimes(1);
+});
+
+it("finds the new address of a wallet from an earlier version once, without a network", async () => {
+  addNewAccounts.mockResolvedValueOnce(true);
+  const { rerender } = await show(props("a", { address: "none", watching: false }));
+  await wait(0);
+  expect(refresh).toHaveBeenCalledTimes(1);
+  await rerender(props("a", { address: "unchecked", watching: false }));
+  await wait(60_000);
+  expect(addNewAccounts).toHaveBeenCalledTimes(1);
+  expect(meetNetwork).not.toHaveBeenCalled();
 });

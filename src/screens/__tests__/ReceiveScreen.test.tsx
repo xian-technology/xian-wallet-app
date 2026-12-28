@@ -59,6 +59,20 @@ it("shows the address without a node, and says that it is not checked", async ()
   expect(copy).toHaveBeenCalledWith(publicKey);
   expect(mockShowToast).toHaveBeenCalledWith("Address copied.", "success");
 });
+it("shows, without asking, an address that its network has not confirmed yet", async () => {
+  mockReceive.mockClear();
+  Object.assign(mockState, { addressUnchecked: true });
+  const page = () => <ReceiveScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />;
+  const s = await render(page());
+  expect(s.getByText(ACCOUNT_TEXT.unchecked)).toBeTruthy();
+  expect(s.getByText("Copy address")).toBeTruthy();
+  expect(mockReceive).not.toHaveBeenCalled();
+  Object.assign(mockState, { addressUnchecked: undefined });
+  mockReceive.mockResolvedValue(publicKey);
+  await s.rerender(page());
+  expect(await s.findByText("Copy address")).toBeTruthy();
+  expect(s.queryByText(ACCOUNT_TEXT.unchecked)).toBeNull();
+});
 it("does not wait for a node that is known not to answer, and checks once it does", async () => {
   mockReceive.mockReturnValue(new Promise(() => undefined));
   mockNetworkStatus = "unreachable";

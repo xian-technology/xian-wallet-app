@@ -6,7 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { missingAddressText, privateKeyAccount, shownAccounts, type NamedAccount, type ShownWalletAccount } from "@xian-tech/client";
+import { missingAddressText, privateKeyAccount, shownAccounts, uncheckedAddressText, type NamedAccount, type ShownWalletAccount } from "@xian-tech/client";
 
 import { View } from "react-native";
 
@@ -42,7 +42,7 @@ import { useAccountProfile } from "./use-account-profile";
 import { useLiveBalances } from "./use-live-balances";
 import { useStakeToFetch } from "./use-stake-to-fetch";
 import { useUpgrade } from "./use-upgrade";
-import { useNetworkAccounts } from "./use-network-accounts";
+import { useNetworkAccounts, type AddressState } from "./use-network-accounts";
 import { useNetworkStatus, type NetworkStatus } from "./use-network-status";
 
 export type { StoredWalletState, Contact };
@@ -54,6 +54,9 @@ export type WalletAccount = ShownWalletAccount;
 const balanceOwner = ({ publicKey, activeNetworkId, rpcUrl }: Pick<WalletState, "publicKey" | "activeNetworkId" | "rpcUrl">) =>
   JSON.stringify([publicKey || null, activeNetworkId, rpcUrl]);
 
+const addressState = ({ publicKey, addressUnchecked }: Pick<WalletState, "publicKey" | "addressUnchecked">): AddressState =>
+  publicKey === undefined ? "none" : addressUnchecked ? "unchecked" : "checked";
+
 export interface WalletState {
   loading: boolean;
   hasWallet: boolean;
@@ -62,6 +65,8 @@ export interface WalletState {
   publicKey?: string;
   /** Why there is none. */
   missingAddress?: string;
+  /** Whether the network has not confirmed the address yet. The holder may share it already. */
+  addressUnchecked?: boolean;
   /** Whether a private key belongs to the account in use. */
   hasPrivateKey?: boolean;
   accounts: WalletAccount[];
@@ -241,6 +246,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       unlocked: sessionDeadline.current > Date.now(),
       publicKey: walletState?.publicKey || undefined,
       missingAddress: walletState ? missingAddressText(walletState) ?? undefined : undefined,
+      addressUnchecked: walletState !== null && uncheckedAddressText(walletState) !== null,
       hasPrivateKey: walletState !== null && privateKeyAccount(walletState) !== null,
       accounts: walletState ? shownAccounts(walletState) : [],
       activeAccountIndex: walletState?.activeAccountIndex ?? 0,
@@ -329,10 +335,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   const reachable = open && networkStatus === "ready";
   const nodeWarning = useNetworkAccounts({
-    controller, network: JSON.stringify([state.activeNetworkId, state.rpcUrl]), hasAddress: state.publicKey !== undefined, watching: reachable, refresh
+    controller, network: JSON.stringify([state.activeNetworkId, state.rpcUrl]), address: addressState(state), open, watching: reachable, refresh
   });
   const { upgrade, checkUpgrade } = useUpgrade({
-    controller, account: balanceOwner(state), address: state.publicKey, watching: reachable && state.publicKey !== undefined
+    controller, account: balanceOwner(state), address: state.publicKey, watching: reachable && addressState(state) === "checked"
   });
 
   const announceReceived = useCallback((received: ReceivedAmount[]) => {
