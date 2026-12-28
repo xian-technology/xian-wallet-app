@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import type { Theme } from "../theme";
-import type { FiatCurrency } from "./fiat";
+import type { FiatCurrency } from "@xian-tech/client";
 
 const PREFS_KEY = "xian_prefs";
 

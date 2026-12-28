@@ -2,7 +2,7 @@ import React from "react";
 import { Group, Row } from "../../components/Row";
 import { Screen } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
-import { FIAT_CURRENCIES, type FiatCurrency } from "../../lib/fiat";
+import { FIAT_CURRENCIES, type FiatCurrency } from "@xian-tech/client";
 import { useWallet } from "../../lib/wallet-context";
 
 export function CurrencyScreen() {

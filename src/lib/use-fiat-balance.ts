@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { FiatProblem, formatFiat, loadDollarRate, loadXianDollars } from "./fiat";
+import { FiatProblem, formatFiat, loadDollarRate, loadXianDollars } from "@xian-tech/client";
 import { useWallet } from "./wallet-context";
 
 /** What one XIAN costs in the user's currency, kept up to date while they see it: null could not be loaded. */

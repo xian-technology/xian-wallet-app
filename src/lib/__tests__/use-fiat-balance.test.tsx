@@ -4,13 +4,13 @@ const mockUseWallet = jest.fn();
 const mockDollars = jest.fn();
 const mockRate = jest.fn();
 jest.mock("../wallet-context", () => ({ useWallet: () => mockUseWallet() }));
-jest.mock("../fiat", () => ({
-  ...jest.requireActual("../fiat"),
+jest.mock("@xian-tech/client", () => ({
+  ...jest.requireActual("@xian-tech/client"),
   loadXianDollars: (...args: unknown[]) => mockDollars(...args),
   loadDollarRate: (currency: string) => mockRate(currency)
 }));
 
-import { FiatProblem } from "../fiat";
+import { FiatProblem } from "@xian-tech/client";
 import { useFiatBalance } from "../use-fiat-balance";
 
 const showToast = jest.fn();
