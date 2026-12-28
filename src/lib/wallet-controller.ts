@@ -290,22 +290,23 @@ function accountContext(state: StoredWalletState): string {
 }
 export function mobileAccountVault(material: UnlockedWalletMaterial, client: XianClient): AccountUpgradeVault {
   const generation = sessionGeneration;
-  const assertContext = async () => {
-    const [state, session] = await Promise.all([store.loadState(), store.loadUnlockedSession()]);
+  const assertSameContext = (state: StoredWalletState | null, session: StoredUnlockedSession | null) => {
     if (generation !== sessionGeneration || !state || !session || session.expiresAt <= Date.now() ||
         session.sessionKey !== material.sessionKey ||
         accountContext(state) !== accountContext(material.state))
       throw new Error("wallet locked or changed during account operation");
     return state;
   };
+  const assertContext = async () => assertSameContext(...await Promise.all([store.loadState(), store.loadUnlockedSession()]));
   return new AccountUpgradeVault({
     load: async () => {
       return storedVault(await assertContext(), material.sessionKey);
     },
     save: async vault => {
       const encryptedAccountVault = encryptWithKey(canonicalAccountJson(vault), sessionKeyBytes(material.sessionKey));
-      const state = await assertContext();
-      await store.saveState({ ...state, encryptedAccountVault, accountVaultRevision: (state.accountVaultRevision ?? 0) + 1 });
+      const session = await store.loadUnlockedSession();
+      const saved = await updateWalletState((state) => ({ ...assertSameContext(state, session), encryptedAccountVault }));
+      if (!saved) throw new Error("wallet locked or changed during account operation");
     }
   }, {
     getChainId: () => client.getChainId(),
@@ -1016,23 +1017,16 @@ export function createWalletController() {
     },
 
     async renameAccount(index: number, name: string): Promise<void> {
-      const state = await store.loadState();
-      if (!state?.accounts) {
-        throw new Error("no accounts");
-      }
-      const target = state.accounts.find((account) => account.index === index);
-      if (!target) {
-        throw new Error("account not found");
-      }
-      const duplicate = state.accounts.find(
-        (account) =>
-          account.index !== index && account.name.toLowerCase() === name.toLowerCase()
-      );
-      if (duplicate) {
-        throw new Error(`An account named "${name}" already exists`);
-      }
-      target.name = name;
-      await store.saveState(state);
+      await updateWalletState((state) => {
+        const accounts = state.accounts ?? [];
+        if (!accounts.some((account) => account.index === index)) {
+          throw new Error("account not found");
+        }
+        if (accounts.some((account) => account.index !== index && account.name.toLowerCase() === name.toLowerCase())) {
+          throw new Error(`An account named "${name}" already exists`);
+        }
+        return { ...state, accounts: accounts.map((account) => account.index === index ? { ...account, name } : account) };
+      });
     },
 
     async removeAccount(index: number): Promise<void> {

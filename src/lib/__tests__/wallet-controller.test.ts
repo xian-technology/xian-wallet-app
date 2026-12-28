@@ -17,16 +17,8 @@ jest.mock("../storage", () => {
   const { withShownAddress: inUse } = jest.requireActual<typeof import("@xian-tech/client")>("@xian-tech/client");
   const mockStore = {
     loadState: jest.fn(async () => mockStoredState),
-    saveState: jest.fn(async (state: StoredWalletState) => {
-      mockStoredState = state;
-    }),
     replaceState: jest.fn(async (state: StoredWalletState) => {
       mockStoredState = inUse(state);
-    }),
-    replaceStateIfUnchanged: jest.fn(async (expected: string, state: StoredWalletState): Promise<boolean> => {
-      if (JSON.stringify(mockStoredState) !== expected) return false;
-      await mockStore.saveState(state);
-      return true;
     }),
     clearState: jest.fn(async () => {
       mockStoredState = null;
@@ -125,7 +117,6 @@ import { DEFAULT_PREFERENCES, savePreferences, type AutoLockMinutes } from "../p
 const { __mockStore: mockStore } = jest.requireMock("../storage") as {
   __mockStore: {
     loadState: jest.Mock;
-    saveState: jest.Mock;
     clearState: jest.Mock;
     loadUnlockedSession: jest.Mock;
     saveUnlockedSession: jest.Mock;
@@ -157,10 +148,6 @@ describe("wallet-controller", () => {
     jest.clearAllMocks();
 
     mockStore.loadState.mockImplementation(async () => mockStoredState);
-    mockStore.saveState.mockImplementation(async (...args: unknown[]) => {
-      const [state] = args as [StoredWalletState];
-      mockStoredState = state;
-    });
     mockStore.clearState.mockImplementation(async () => {
       mockStoredState = null;
     });

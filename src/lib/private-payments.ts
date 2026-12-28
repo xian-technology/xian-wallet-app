@@ -74,7 +74,6 @@ export function createPrivatePayments(
             ...(current.privateProfiles ?? []).filter((p) => p.network !== network),
             next,
           ],
-          privateRevision: (current.privateRevision ?? 0) + 1,
         };
       });
       if (!saved) throw Error("Private wallet changed before saving");

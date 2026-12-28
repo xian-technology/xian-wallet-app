@@ -143,7 +143,7 @@ describe("saving private money", () => {
   it("is not lost when the balances are written at the same time", async () => {
     mockMeanwhile = { assetNetworkStates: { local: { currency: { status: "available" } } } };
     await save();
-    expect(mockStored).toEqual({ ...wallet, ...mockMeanwhile, privateProfiles: [next], privateRevision: 1 });
+    expect(mockStored).toEqual({ ...wallet, ...mockMeanwhile, privateProfiles: [next] });
   });
 
   it("starts with a wallet that has none", async () => {
@@ -151,7 +151,7 @@ describe("saving private money", () => {
     mockStored = fresh;
     expect(await mockPlatform.read("local")).toBeNull();
     await mockPlatform.save("local", null, next);
-    expect(mockStored).toEqual({ ...fresh, privateProfiles: [next], privateRevision: 1 });
+    expect(mockStored).toEqual({ ...fresh, privateProfiles: [next] });
   });
 
   it.each([

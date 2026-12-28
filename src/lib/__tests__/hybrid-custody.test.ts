@@ -27,15 +27,7 @@ jest.mock("../storage", () => {
   const { withShownAddress: inUse } = jest.requireActual<typeof import("@xian-tech/client")>("@xian-tech/client");
   const mockStore = {
     loadState: jest.fn(async () => mockStoredState),
-    saveState: jest.fn(async (state: StoredWalletState) => {
-      mockStoredState = state;
-    }),
     replaceState: jest.fn(async (state: StoredWalletState) => { mockStoredState = inUse(state); }),
-    replaceStateIfUnchanged: jest.fn(async (expected: StoredWalletState, next: StoredWalletState) => {
-      if (JSON.stringify(mockStoredState) !== JSON.stringify(expected)) return false;
-      mockStoredState = next;
-      return true;
-    }),
     clearState: jest.fn(async () => {
       mockStoredState = null;
     }),

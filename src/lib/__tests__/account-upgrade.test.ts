@@ -11,7 +11,6 @@ jest.mock("../storage", () => {
   const { withShownAddress: inUse } = jest.requireActual<typeof import("@xian-tech/client")>("@xian-tech/client");
   const store = {
     loadState: async () => structuredClone(mockDevice.state),
-    saveState: async (state: StoredWalletState) => { mockDevice.state = structuredClone(state); },
     replaceState: async (state: StoredWalletState) => { mockDevice.state = structuredClone(inUse(state)); },
     clearState: async () => { mockDevice.state = null; },
     loadUnlockedSession: async () => mockDevice.session,

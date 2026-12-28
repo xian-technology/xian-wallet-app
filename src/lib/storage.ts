@@ -68,9 +68,7 @@ export interface StoredWalletEncryption {
 
 export interface StoredWalletState {
   privateProfiles?:StoredPrivateProfile[];
-  privateRevision?:number;
   encryptedAccountVault?: string;
-  accountVaultRevision?: number;
   /** The address in use on the active network, or "" while the account has none there. */
   publicKey: string;
   /** The secret of that address. The password is checked with the keys in `accounts`. */
@@ -170,23 +168,6 @@ export async function loadWalletState(): Promise<StoredWalletState | null> {
 
 const walletStateWrites = new OperationQueue();
 
-export async function saveWalletState(state: StoredWalletState): Promise<void> {
-
-  const encryption = JSON.stringify(state.walletEncryption);
-  await walletStateWrites.run(async () => {
-    const current = await loadWalletState();
-    if (!current || JSON.stringify(current.walletEncryption) !== encryption) {
-      throw new Error("wallet changed before saving; reload and retry");
-    }
-    const next = (current.accountVaultRevision ?? 0) > (state.accountVaultRevision ?? 0)
-      ? { ...state, encryptedAccountVault: current.encryptedAccountVault, accountVaultRevision: current.accountVaultRevision }
-      : state;
-    const preserved=(current.privateRevision??0)>(next.privateRevision??0)
-      ? {...next,privateRevision:current.privateRevision,privateProfiles:current.privateProfiles} : next;
-    await AsyncStorage.setItem(WALLET_STATE_KEY, JSON.stringify(preserved));
-  });
-}
-
 /**
  * Changes part of the stored wallet. The change is applied to the latest state,
  * one writer at a time: a writer that saved a state it read earlier would undo
@@ -217,19 +198,6 @@ export async function clearWalletState(): Promise<void> {
   await walletStateWrites.run(async () => {
     await loadWalletState();
     await AsyncStorage.removeItem(WALLET_STATE_KEY);
-  });
-}
-
-/** Replace a captured wallet snapshot only while it is still the stored state. */
-export function replaceWalletStateIfUnchanged(
-  expectedSnapshot: string,
-  state: StoredWalletState
-): Promise<boolean> {
-  const serialized = JSON.stringify(state);
-  return walletStateWrites.run(async () => {
-    if (JSON.stringify(await loadWalletState()) !== expectedSnapshot) return false;
-    await AsyncStorage.setItem(WALLET_STATE_KEY, serialized);
-    return true;
   });
 }
 
@@ -531,9 +499,7 @@ export async function removeTrustedDappPolicy(policyId: string): Promise<void> {
 export function createMobileStore() {
   return {
     loadState: loadWalletState,
-    saveState: saveWalletState,
     replaceState: replaceWalletState,
-    replaceStateIfUnchanged: replaceWalletStateIfUnchanged,
     clearState: clearWalletState,
     loadUnlockedSession,
     saveUnlockedSession,

@@ -59,8 +59,6 @@ import {
   clearWalletState,
   loadWalletState,
   replaceWalletState,
-  replaceWalletStateIfUnchanged,
-  saveWalletState,
   type StoredWalletState,
   clearUnlockedSession,
   loadDexAvailability,
@@ -92,52 +90,29 @@ describe("wallet state replacement", () => {
     mockAsyncStorage.removeItem.mockImplementation(async () => { saved = null; });
   });
 
-  it.each(["save", "clear"])("does not overwrite a preceding %s", async (operation) => {
-    const change = operation === "save" ? saveWalletState(replacement) : clearWalletState();
-    const migration = replaceWalletStateIfUnchanged(JSON.stringify(initial), initial);
-    await change;
-    await expect(migration).resolves.toBe(false);
-    expect(await loadWalletState()).toEqual(operation === "save" ? replacement : null);
-  });
-
-  it("queues removal after an in-flight replacement write", async () => {
+  it("queues removal after an in-flight change", async () => {
     let release!: () => void, entered!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
     const waiting = new Promise<void>(resolve => { entered = resolve; });
     mockAsyncStorage.setItem.mockImplementationOnce(async (...args: unknown[]) => {
       entered(); await gate; saved = String(args[1]);
     });
-    const migration = replaceWalletStateIfUnchanged(JSON.stringify(initial), replacement);
+    const change = updateWalletState(() => replacement);
     await waiting;
     const removal = clearWalletState();
     release();
-    await expect(migration).resolves.toBe(true);
+    await expect(change).resolves.toEqual(replacement);
     await removal;
     expect(await loadWalletState()).toBeNull();
+    await replaceWalletState(replacement);
+    expect(await loadWalletState()).toEqual(replacement);
   });
 
   it("permits retry after a failed write without poisoning the queue", async () => {
     mockAsyncStorage.setItem.mockImplementationOnce(async () => { throw new Error("disk full"); });
-    await expect(replaceWalletStateIfUnchanged(JSON.stringify(initial), replacement)).rejects.toThrow("disk full");
+    await expect(updateWalletState(() => replacement)).rejects.toThrow("disk full");
     expect(await loadWalletState()).toEqual(initial);
-    await expect(replaceWalletStateIfUnchanged(JSON.stringify(initial), replacement)).resolves.toBe(true);
-    expect(await loadWalletState()).toEqual(replacement);
-  });
-
-  it("rejects a stale settings save after encryption migration", async () => {
-    const migrated = { ...initial, walletEncryption: { salt: "new-salt", iterations: 600_000 } } as StoredWalletState;
-    await expect(replaceWalletStateIfUnchanged(JSON.stringify(initial), migrated)).resolves.toBe(true);
-    await expect(saveWalletState({ ...initial, rpcUrl: "stale-settings" })).rejects.toThrow("wallet changed");
-    expect(await loadWalletState()).toEqual(migrated);
-    await saveWalletState({ ...migrated, rpcUrl: "fresh-settings" });
-    expect((await loadWalletState())!.rpcUrl).toBe("fresh-settings");
-  });
-
-  it("rejects a stale save after removal and permits explicit replacement", async () => {
-    await clearWalletState();
-    await expect(saveWalletState(initial)).rejects.toThrow("wallet changed");
-    expect(await loadWalletState()).toBeNull();
-    await replaceWalletState(replacement);
+    await updateWalletState(() => replacement);
     expect(await loadWalletState()).toEqual(replacement);
   });
 });
@@ -213,21 +188,6 @@ describe("overlapping wallet changes", () => {
 describe("secure storage adapter", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-  });
-
-  it("preserves candidate keys across an overlapping stale settings write", async () => {
-    let saved: string | null = null;
-    mockAsyncStorage.getItem.mockImplementation(async () => saved);
-    mockAsyncStorage.setItem.mockImplementation(async (...args: unknown[]) => { saved = String(args[1]); });
-    const stale = { publicKey: "a".repeat(64), walletEncryption: { salt: "salt", iterations: 600000 }, encryptedPrivateKey: "cipher", networkPresets: [] } as unknown as StoredWalletState;
-    await replaceWalletState(stale);
-    await Promise.all([
-      saveWalletState({ ...stale, encryptedAccountVault: "future-keys", accountVaultRevision: 1 }),
-      saveWalletState(stale)
-    ]);
-    expect((await loadWalletState())!.encryptedAccountVault).toBe("future-keys");
-    expect((await loadWalletState())!.accountVaultRevision).toBe(1);
-    mockAsyncStorage.getItem.mockReset(); mockAsyncStorage.setItem.mockReset();
   });
 
   it("treats SecureStore read failures as an absent unlocked session", async () => {
