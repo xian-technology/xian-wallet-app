@@ -6,6 +6,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ## Unreleased
 
+## 0.7.0 - 2026-12-28
+
 ### Added
 
 - **A new account is ready at once, also on a strict network.** There is nothing to register
