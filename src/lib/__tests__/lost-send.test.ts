@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { createHash } from "node:crypto";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { decodeSubmittedTransaction, type XianSignedTransaction } from "@xian-tech/client";
+import { activityNetworkKey, loadLocalActivityTxs } from "../local-activity";
 import { XianRpcClient } from "../rpc-client";
 
 const PRIVATE_KEY = "11".repeat(32);
@@ -44,6 +45,17 @@ function start(): (amount: number, extra?: object) => Promise<{ finalized: boole
     privateKey: PRIVATE_KEY, contract: "currency", function: "transfer",
     kwargs: { to: "ab".repeat(32), amount }, chi: 500, ...extra
   });
+}
+type State = { publicKey: string; rpcUrl: string };
+const unlockedState = async () => (await jest.requireMock<{ loadUnlockedWalletMaterial(): Promise<{ state: State }> }>("../wallet-controller")
+  .loadUnlockedWalletMaterial()).state;
+/** A site sends a transaction that it built itself. */
+async function forSite(amount: number) {
+  const client = new XianRpcClient("http://127.0.0.1:26657");
+  const { publicKey: sender } = await unlockedState();
+  return client.sendSignedTransaction(await client.signTransaction(PRIVATE_KEY, {
+    payload: { chain_id: "lossy", chi_supplied: 500, contract: "currency", function: "transfer", kwargs: { to: "ab".repeat(32), amount }, nonce, sender }
+  }));
 }
 const OPEN = /earlier transaction of this account is not confirmed yet.*after 10 minutes/;
 
@@ -154,12 +166,6 @@ describe("sending again after a transaction got lost", () => {
   });
 
   it("holds the nonce that a site chose for its transaction, too", async () => {
-    const client = new XianRpcClient("http://127.0.0.1:26657");
-    const { loadUnlockedWalletMaterial } = jest.requireMock<{ loadUnlockedWalletMaterial(): Promise<{ state: { publicKey: string } }> }>("../wallet-controller");
-    const { state: { publicKey } } = await loadUnlockedWalletMaterial();
-    const forSite = async (amount: number) => client.sendSignedTransaction(await client.signTransaction(PRIVATE_KEY, {
-      payload: { chain_id: "lossy", chi_supplied: 500, contract: "currency", function: "transfer", kwargs: { to: "ab".repeat(32), amount }, nonce, sender: publicKey }
-    }));
     loses = "transaction";
     await expect(forSite(1)).rejects.toThrow();
     loses = "nothing";
@@ -206,5 +212,42 @@ describe("an app that ends in the middle of a send", () => {
     await expect(client.sendCall({ ...call, onPreparedTransaction: async () => { throw new Error("journal full"); } })).rejects.toThrow("journal full");
     await expect(start()(2)).resolves.toMatchObject({ finalized: true });
     expect(paid).toEqual([2]);
+  });
+});
+
+describe("Activity", () => {
+  const listed = async () => (await loadLocalActivityTxs(activityNetworkKey(await unlockedState())))
+    .map((tx) => [tx.contract, (tx.payload as { kwargs: { amount: number } }).kwargs.amount, tx.local_status]);
+
+  it.each([["the wallet", () => start()(1)], ["a site", () => forSite(1)]])("lists what %s sends before it goes out", async (_who, send) => {
+    // The broadcast never returns: this app is gone.
+    await new Promise<void>((sent) => {
+      broadcast = () => { sent(); return new Promise(() => undefined); };
+      void send();
+    });
+    expect(await listed()).toEqual([["currency", 1, "pending"]]);
+  });
+
+  it("says that the node refused a transaction", async () => {
+    broadcast = () => json({ code: 1, hash: "", log: "no" });
+    await expect(start()(1)).resolves.toMatchObject({ admission: "rejected" });
+    expect(await listed()).toEqual([["currency", 1, "rejected"]]);
+  });
+
+  it("lists nothing that never went out, and its own failure stops no payment", async () => {
+    loses = "transaction";
+    await start()(1);
+    loses = "nothing";
+    await expect(start()(2)).rejects.toThrow(OPEN);
+    expect(await listed()).toEqual([["currency", 1, "pending"]]);
+    minutes(10);
+    const setItem = jest.mocked(AsyncStorage.setItem);
+    const store = setItem.getMockImplementation()!;
+    setItem.mockImplementation(async (key, value) => {
+      if (key === "xian_local_activity") throw new Error("disk full");
+      return store(key, value);
+    });
+    await expect(start()(3)).resolves.toMatchObject({ finalized: true });
+    setItem.mockImplementation(store);
   });
 });
