@@ -185,6 +185,41 @@ describe("overlapping wallet changes", () => {
   });
 });
 
+describe("the address in use", () => {
+  let saved: string;
+  // As version 0.6.3 stored it: the old address in use, and nothing about the networks.
+  const earlier = {
+    publicKey: "old address", encryptedPrivateKey: "old key", activeNetworkId: "first", watchedAssets: [], connectedOrigins: [],
+    networkPresets: [{ id: "first", rpcUrl: "http://first" }, { id: "second", rpcUrl: "http://second" }]
+  };
+
+  beforeEach(() => {
+    saved = JSON.stringify(earlier);
+    mockAsyncStorage.getItem.mockImplementation(async () => saved);
+    mockAsyncStorage.setItem.mockImplementation(async (...args: unknown[]) => { saved = String(args[1]); });
+  });
+
+  it("is none in a wallet of an earlier version until the network was met", async () => {
+    expect(await loadWalletState()).toMatchObject({
+      publicKey: "", encryptedPrivateKey: "",
+      accounts: [{ index: 0, name: "Account 1", publicKey: "old address", encryptedPrivateKey: "old key" }]
+    });
+  });
+
+  it("follows a change of the network", async () => {
+    const facts = { old: [], shown: {}, searched: true };
+    saved = JSON.stringify({
+      ...earlier,
+      lastChains: { first: { rpcUrl: "http://first", chainId: "a" }, second: { rpcUrl: "http://second", chainId: "b" } },
+      knownChains: { a: { ...facts, strict: false }, b: { ...facts, strict: true } }
+    });
+    expect((await loadWalletState())!.publicKey).toBe("old address");
+    const changed = await updateWalletState((state) => ({ ...state, activeNetworkId: "second" }));
+    expect(changed!.publicKey).toBe("");
+    expect(JSON.parse(saved).publicKey).toBe("");
+  });
+});
+
 describe("secure storage adapter", () => {
   beforeEach(() => {
     jest.clearAllMocks();
