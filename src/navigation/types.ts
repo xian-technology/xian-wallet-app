@@ -14,6 +14,8 @@ export type PrivateSection = "send" | "receive" | "manage";
 export type RootStackParamList = {
   Setup: undefined;
   Lock: undefined;
+  /** The steps after the setup. */
+  Guide: undefined;
   Main: undefined;
   Send: { token?: string } | undefined;
   Trade: undefined;
@@ -30,7 +32,8 @@ export type RootStackParamList = {
   RecoveryPhrase: undefined;
   PrivateKey: undefined;
   Backup: undefined;
-  HybridKeys: undefined;
+  /** An account whose keys are in a file joins the wallet. */
+  OpenAccount: undefined;
   ChangeKeys: undefined;
   Networks: undefined;
   /** Without an id the form is for a new network. */

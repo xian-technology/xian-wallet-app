@@ -90,11 +90,13 @@ it.each([["open", true], ["sent", true], ["done", false], ["replaced", false]])(
   expect(await asksOn(() => useUpgrade(watched), getUpgrade)).toBe(on);
 });
 
+const change = { state: "open", cost: "1", balance: "2", missing: null, left: "1", keys: "none" } as const;
 it.each<[string, Partial<WalletKeyChange>, boolean]>([
   ["waits for the network", { state: "sent" }, true],
   ["waits for XIAN", { missing: "1" }, true],
   ["waits for its holder", { missing: null }, false],
-  ["is changed", { state: "changed" }, false]
+  ["is over", { state: "changed", again: { ...change, missing: null } }, false],
+  ["is over and waits for XIAN for the next one", { state: "from_file", again: { ...change, missing: "1" } }, true]
 ])("a change of keys that %s", async (_name, change, on) => {
   const getKeyChange = jest.fn(async () => ({ ...open("a"), ...change }) as WalletKeyChange);
   const watched = { ...props("a"), controller: { getKeyChange } };

@@ -2,20 +2,19 @@ import React, { useEffect, useState } from "react";
 import { BackHandler, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { Banner } from "../components/Banner";
-import { Button, IconButton } from "../components/Button";
-import { Disclosure } from "../components/Disclosure";
+import { Button } from "../components/Button";
 import { Input, SECRET_INPUT } from "../components/Input";
 import { Enter } from "../components/motion";
-import { NetworkFields, networkFromDraft, type NetworkDraft } from "../components/NetworkFields";
 import { Phrase } from "../components/Phrase";
 import { Group, Row } from "../components/Row";
-import { Screen, useInsets } from "../components/Screen";
+import { useInsets } from "../components/Screen";
 import { Seal, Watermark } from "../components/Seal";
+import { StepPage } from "../components/StepPage";
 import { Txt } from "../components/Txt";
 import { lightTap } from "../lib/haptics";
 import { MIN_PASSWORD_LENGTH, newPasswordProblem } from "../lib/new-password";
 import { pickWalletBackup } from "../lib/pick-wallet-backup";
-import { parseWalletBackupJson } from "../lib/wallet-backup";
+import { isAccountFile, parseWalletBackupJson } from "../lib/wallet-backup";
 import { useWallet } from "../lib/wallet-context";
 import { GUTTER, useColors } from "../theme";
 
@@ -45,40 +44,6 @@ const FORMS: Record<Form, { title: string; lead: string; submit: string }> = {
   }
 };
 
-const LOCAL_NETWORK: NetworkDraft = {
-  name: "Local node",
-  chainId: "",
-  rpcUrl: "http://127.0.0.1:26657",
-  dashboardUrl: "http://127.0.0.1:8080",
-  allowInsecureHttp: false
-};
-
-/** One step of the way to a wallet: it can be left again unless `onBack` is missing. */
-function StepPage({ title, lead, onBack, footer, children }: {
-  title: string;
-  lead: string;
-  onBack?: () => void;
-  footer?: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  const { top } = useInsets();
-  const { bg } = useColors();
-  return (
-    <View style={{ flex: 1, paddingTop: top, backgroundColor: bg }}>
-      <Screen footer={footer}>
-        {onBack ? <View style={{ marginLeft: -11 }}><IconButton icon="arrow-left" label="Back" tone="ink" onPress={onBack} /></View> : <View style={{ height: 22 }} />}
-        <Enter key={title} style={{ gap: 18 }}>
-          <View style={{ gap: 8 }}>
-            <Txt kind="display">{title}</Txt>
-            <Txt tone="muted">{lead}</Txt>
-          </View>
-          {children}
-        </Enter>
-      </Screen>
-    </View>
-  );
-}
-
 function Welcome({ go }: { go: (step: Step) => void }) {
   const { top, bottom } = useInsets();
   const { bg } = useColors();
@@ -104,7 +69,7 @@ function ImportChoices({ go }: { go: (step: Step) => void }) {
       <Group>
         <Row title="Recovery phrase" note="12 or 24 words" icon="list" leads="in" onPress={() => go("phrase")} />
         <Row title="Private key" note="64 characters, one account" icon="key" leads="in" onPress={() => go("key")} />
-        <Row title="Backup file" note="The encrypted file this wallet exports" icon="file-text" leads="in" onPress={() => go("backup")} />
+        <Row title="Backup file" note="Of a whole wallet or of one account" icon="file-text" leads="in" onPress={() => go("backup")} />
       </Group>
     </StepPage>
   );
@@ -121,7 +86,8 @@ function PhrasePage({ phrase, onDone }: { phrase: string; onDone: (saved: boolea
   return (
     <StepPage
       title="Save your recovery phrase"
-      lead="You need these words if you lose this device or forget your password. Write them down in order and never share them. Accounts that get new keys later need a backup file of their own."
+      lead="You need these words if you lose this device or forget your password. Write them down in order and never share them."
+      stage="Step 2 of 2"
       footer={
         <View style={{ flexDirection: "row", gap: 10 }}>
           <Button title="Later" variant="secondary" style={{ flex: 1 }} onPress={() => onDone(false)} />
@@ -135,13 +101,21 @@ function PhrasePage({ phrase, onDone }: { phrase: string; onDone: (saved: boolea
   );
 }
 
-function SetupForm({ form, onBack, onPhrase }: { form: Form; onBack: () => void; onPhrase: (phrase: string) => void }) {
+interface SetupFormProps {
+  form: Form;
+  /** The wallet is made to hold the account of a file that was chosen before. */
+  forAccountFile: boolean;
+  onBack: () => void;
+  onPhrase: (phrase: string) => void;
+  onAccountFile: () => void;
+}
+
+function SetupForm({ form, forAccountFile, onBack, onPhrase, onAccountFile }: SetupFormProps) {
   const { refresh, controller, updatePrefs } = useWallet();
   const [password, setPassword] = useState("");
   const [repeated, setRepeated] = useState("");
   const [secret, setSecret] = useState("");
   const [fileName, setFileName] = useState<string | null>(null);
-  const [network, setNetwork] = useState(LOCAL_NETWORK);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // What was wrong is being put right.
@@ -160,12 +134,8 @@ function SetupForm({ form, onBack, onPhrase }: { form: Form; onBack: () => void;
       await wallet.importWalletBackup(parseWalletBackupJson(secret.trim()), password);
       return undefined;
     }
-    const { name, ...rest } = networkFromDraft(network);
     const { mnemonic } = await wallet.createWallet({
       password,
-      ...rest,
-      rpcUrl: rest.rpcUrl || undefined,
-      networkName: name || undefined,
       ...(form === "phrase" && { mnemonic: secret.trim() }),
       ...(form === "key" && { privateKey: secret.trim() })
     });
@@ -177,13 +147,18 @@ function SetupForm({ form, onBack, onPhrase }: { form: Form; onBack: () => void;
     const found = problem();
     setError(found);
     if (found) return;
+    if (isBackup && isAccountFile(secret)) return onAccountFile();
     setLoading(true);
     try {
       const mnemonic = await makeWallet(controller);
       // Whoever typed the words in has them already.
       const phrase = form === "create" ? mnemonic : undefined;
       // Remembered before the words are shown: the reminder outlives a closed app.
-      await updatePrefs({ phraseUnsaved: phrase !== undefined });
+      await updatePrefs({
+        phraseUnsaved: phrase !== undefined,
+        afterSetup: form === "create" ? "created" : "restored",
+        accountFileWaits: forAccountFile
+      });
       if (phrase) {
         onPhrase(phrase);
       } else {
@@ -202,6 +177,7 @@ function SetupForm({ form, onBack, onPhrase }: { form: Form; onBack: () => void;
       if (!file) return;
       const json = file.contents.trim();
       if (!json) throw new Error("The file is empty.");
+      if (isAccountFile(json)) return onAccountFile();
       parseWalletBackupJson(json);
       setSecret(json);
       setFileName(file.name ?? "backup file");
@@ -216,6 +192,7 @@ function SetupForm({ form, onBack, onPhrase }: { form: Form; onBack: () => void;
     <StepPage
       title={text.title}
       lead={text.lead}
+      stage={form === "create" ? "Step 1 of 2" : undefined}
       onBack={onBack}
       footer={
         <>
@@ -224,6 +201,7 @@ function SetupForm({ form, onBack, onPhrase }: { form: Form; onBack: () => void;
         </>
       }
     >
+      {forAccountFile && <Banner tone="muted">Your file holds one account, not a whole wallet. First you create the wallet it goes into. Then you open the file.</Banner>}
       {form === "phrase" && (
         <Input {...SECRET_INPUT} mono multiline label="Recovery phrase" value={secret} onChangeText={setSecret} placeholder="word word word …" />
       )}
@@ -254,12 +232,7 @@ function SetupForm({ form, onBack, onPhrase }: { form: Form; onBack: () => void;
         value={password}
         onChangeText={setPassword}
       />
-      {!isBackup && (
-        <>
-          <Input label="Repeat it" secureTextEntry value={repeated} onChangeText={setRepeated} />
-          <Disclosure title="Network settings"><NetworkFields draft={network} onChange={setNetwork} /></Disclosure>
-        </>
-      )}
+      {!isBackup && <Input label="Repeat it" secureTextEntry value={repeated} onChangeText={setRepeated} />}
     </StepPage>
   );
 }
@@ -270,11 +243,16 @@ export function SetupScreen() {
   const { refresh, updatePrefs } = useWallet();
   const [step, setStep] = useState<Step>("welcome");
   const [phrase, setPhrase] = useState<string | null>(null);
+  const [forAccountFile, setForAccountFile] = useState(false);
+  const go = (next: Step, accountFile = false) => {
+    setStep(next);
+    setForAccountFile(accountFile);
+  };
 
   useEffect(() => {
     if (step === "welcome" || phrase) return;
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
-      setStep(previousStep(step));
+      go(previousStep(step));
       return true;
     });
     return () => back.remove();
@@ -291,7 +269,16 @@ export function SetupScreen() {
       />
     );
   }
-  if (step === "welcome") return <Welcome go={setStep} />;
-  if (step === "import") return <ImportChoices go={setStep} />;
-  return <SetupForm key={step} form={step} onBack={() => setStep(previousStep(step))} onPhrase={setPhrase} />;
+  if (step === "welcome") return <Welcome go={go} />;
+  if (step === "import") return <ImportChoices go={go} />;
+  return (
+    <SetupForm
+      key={step}
+      form={step}
+      forAccountFile={forAccountFile}
+      onBack={() => go(previousStep(step))}
+      onPhrase={setPhrase}
+      onAccountFile={() => go("create", true)}
+    />
+  );
 }

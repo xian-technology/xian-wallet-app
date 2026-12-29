@@ -6,6 +6,7 @@ import QRCode from "react-native-qrcode-svg";
 import { ACCOUNT_TEXT, TransportError } from "@xian-tech/client";
 import { AddressBlock } from "../components/Address";
 import { MissingAddress } from "../components/MissingAddress";
+import { wayOn } from "../components/NeedsReadyAccount";
 import { Banner, Empty } from "../components/Banner";
 import { Button } from "../components/Button";
 import { Enter } from "../components/motion";
@@ -28,8 +29,8 @@ function useReceiveAddress() {
     let current = true;
     setChecked(undefined);
     if (controller && state.unlocked && !state.addressUnchecked) {
-      controller.accountSecurity({ action: "receive" }).then(address => {
-        if (current && typeof address === "string" && address === state.publicKey)
+      controller.receiveAddress().then(address => {
+        if (current && address === state.publicKey)
           setChecked({ key, address });
       }).catch((error: Error) => {
         if (current) setChecked({ key, error });
@@ -50,11 +51,12 @@ export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
   const colors = useColors();
   const styles = useStyles();
   const { address, confirmed, error } = useReceiveAddress();
+  const button = wayOn(upgrade);
   const handleCopy = async () => {
     if (!address || !controller) return;
     lightTap();
     try {
-      const latest = confirmed && await controller.accountSecurity({ action: "receive" }).catch((error: Error) => {
+      const latest = confirmed && await controller.receiveAddress().catch((error: Error) => {
         if (!(error instanceof TransportError)) throw error;
       });
       if (latest && latest !== address)
@@ -103,9 +105,7 @@ export function ReceiveScreen({ navigation }: RootStackScreenProps<"Receive">) {
               <Empty icon="lock" title="Address unavailable">
                 {state.unlocked ? error!.message : "Unlock your wallet to see your address."}
               </Empty>
-              {state.unlocked && upgrade?.state !== "closed" && (upgrade?.state === "elsewhere"
-                ? <Button title="Open a backup file" variant="secondary" onPress={() => navigation.navigate("Backup")} />
-                : <Button title="Open hybrid account keys" variant="secondary" onPress={() => navigation.navigate("HybridKeys")} />)}
+              {state.unlocked && button && <Button title={button} variant="secondary" onPress={() => navigation.navigate("Protect")} />}
             </>
           )}
         </View>

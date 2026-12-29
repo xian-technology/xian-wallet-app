@@ -50,16 +50,16 @@ describe("SetupScreen", () => {
     await fireEvent.changeText(screen.getByLabelText("Repeat it"), "secret password");
     await fireEvent.press(screen.getAllByText("Create wallet").at(-1)!);
     await screen.findByText("Save your recovery phrase");
-    // The words don't open an account that got new keys.
-    expect(screen.getByText(/need a backup file of their own/)).toBeTruthy();
-    expect(screen.queryByText(/only way/)).toBeNull();
+    expect(screen.getByText("Step 2 of 2")).toBeTruthy();
+    // Nobody has a backup file of an account yet: that is told where the keys are changed.
+    expect(screen.queryByText(/backup file|only way/)).toBeNull();
     return screen;
   };
 
   it("covers a new recovery phrase until asked, and only then takes it for saved", async () => {
     const screen = await createWallet();
     expect(mockRefresh).not.toHaveBeenCalled();
-    expect(mockUpdatePrefs).toHaveBeenCalledWith({ phraseUnsaved: true });
+    expect(mockUpdatePrefs).toHaveBeenCalledWith({ phraseUnsaved: true, afterSetup: "created", accountFileWaits: false });
     expect(screen.queryByText("alpha")).toBeNull();
     await fireEvent.press(screen.getByText("I saved it"));
     expect(mockUpdatePrefs).toHaveBeenCalledTimes(1);
@@ -81,7 +81,7 @@ describe("SetupScreen", () => {
     const screen = await createWallet();
     await fireEvent.press(screen.getByText("Later"));
     await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
-    expect(mockUpdatePrefs.mock.calls).toEqual([[{ phraseUnsaved: true }]]);
+    expect(mockUpdatePrefs.mock.calls).toEqual([[{ phraseUnsaved: true, afterSetup: "created", accountFileWaits: false }]]);
   });
 
   it("does not ask to save a phrase the user just typed in", async () => {
@@ -93,7 +93,7 @@ describe("SetupScreen", () => {
     await fireEvent.press(screen.getByText("Import recovery phrase"));
     await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
     expect(mockCreateWallet).toHaveBeenCalledWith(expect.objectContaining({ mnemonic }));
-    expect(mockUpdatePrefs.mock.calls).toEqual([[{ phraseUnsaved: false }]]);
+    expect(mockUpdatePrefs.mock.calls).toEqual([[{ phraseUnsaved: false, afterSetup: "restored", accountFileWaits: false }]]);
     expect(screen.queryByText("Save your recovery phrase")).toBeNull();
   });
 
@@ -152,6 +152,33 @@ describe("SetupScreen", () => {
     });
   });
 
+  it("makes a wallet first for the file of one account", async () => {
+    jest.mocked(DocumentPicker.getDocumentAsync).mockResolvedValueOnce({ canceled: false, assets: [{ uri: "file://account.json", name: "account.json", lastModified: 0 }] });
+    (FileSystem as unknown as { __setFileText: (uri: string, text: string) => void })
+      .__setFileText("file://account.json", JSON.stringify({ kind: "xian-account-master-encrypted" }, null, 2));
+    mockCreateWallet.mockImplementation(async () => ({ mnemonic }));
+    const screen = await openImport("Backup file");
+    await fireEvent.press(screen.getByText("Choose backup file"));
+    expect(await screen.findByText(/holds one account, not a whole wallet/)).toBeTruthy();
+    expect(screen.getByText("Step 1 of 2")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Password"), "secret password");
+    await fireEvent.changeText(screen.getByLabelText("Repeat it"), "secret password");
+    await fireEvent.press(screen.getAllByText("Create wallet").at(-1)!);
+    await screen.findByText("Save your recovery phrase");
+    expect(mockUpdatePrefs).toHaveBeenCalledWith({ phraseUnsaved: true, afterSetup: "created", accountFileWaits: true });
+  });
+
+  it("forgets the file of one account when somebody goes back and starts anew", async () => {
+    const screen = await openImport("Backup file");
+    await fireEvent.changeText(screen.getByLabelText("Or paste its contents"), JSON.stringify({ kind: "xian-account-master-encrypted" }));
+    await fireEvent.changeText(screen.getByLabelText("Backup password"), "password");
+    await fireEvent.press(screen.getByText("Import backup"));
+    await screen.findByText(/holds one account, not a whole wallet/);
+    await fireEvent.press(screen.getByLabelText("Back"));
+    await fireEvent.press(screen.getByText("Create wallet"));
+    expect(screen.queryByText(/holds one account/)).toBeNull();
+  });
+
   it("goes back step by step", async () => {
     const screen = await openImport("Private key");
     await fireEvent.press(screen.getByLabelText("Back"));
@@ -173,11 +200,6 @@ describe("SetupScreen", () => {
       expect(mockCreateWallet).toHaveBeenCalledWith({
         password: "secret password",
         privateKey: "11".repeat(32),
-        networkName: "Local node",
-        chainId: undefined,
-        rpcUrl: "http://127.0.0.1:26657",
-        dashboardUrl: "http://127.0.0.1:8080",
-        allowInsecureHttp: false,
       })
     );
   });

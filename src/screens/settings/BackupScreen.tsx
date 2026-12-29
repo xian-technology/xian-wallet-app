@@ -11,7 +11,7 @@ import { MIN_PASSWORD_LENGTH, newPasswordProblem } from "../../lib/new-password"
 import { pickWalletBackup } from "../../lib/pick-wallet-backup";
 import { saveFile } from "../../lib/private-files";
 import { useTask } from "../../lib/use-task";
-import { parseWalletBackupJson } from "../../lib/wallet-backup";
+import { isAccountFile, parseWalletBackupJson } from "../../lib/wallet-backup";
 import { useWallet } from "../../lib/wallet-context";
 import { endOrphanedSessions } from "../../lib/walletconnect";
 
@@ -47,6 +47,7 @@ export function BackupScreen() {
       const picked = await pickWalletBackup();
       if (!picked) return;
       const json = picked.contents.trim();
+      if (isAccountFile(json)) throw new Error("This file holds one account. Open it under Settings, Accounts.");
       parseWalletBackupJson(json);
       setFile({ name: picked.name ?? "Backup file", json });
     });
@@ -68,7 +69,7 @@ export function BackupScreen() {
 
   return (
     <Screen>
-      <Card title="Export" subtitle="Saves accounts, networks and assets to a file that only this password opens. Contacts are not included.">
+      <Card title="Save a backup" subtitle="Saves accounts, networks and assets to a file that only this password opens. Contacts are not included.">
         <Input label="Backup password" placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`} secureTextEntry value={newPassword} onChangeText={setNewPassword} />
         <Input label="Repeat it" secureTextEntry value={repeated} onChangeText={setRepeated} />
         <Button title="Export backup" loading={exporting.busy} disabled={!newPassword} onPress={() => void makeBackup()} />
@@ -85,7 +86,7 @@ export function BackupScreen() {
           </>
         )}
       </Card>
-      <Card title="Import" subtitle="Replaces this wallet with the one in the file.">
+      <Disclosure title="Replace this wallet with a backup">
         <Button title={file?.name ?? "Choose backup file"} icon={file ? "check" : "folder"} variant="secondary" onPress={() => void chooseFile()} />
         <Disclosure title="Paste the contents instead">
           <Input
@@ -99,7 +100,7 @@ export function BackupScreen() {
         </Disclosure>
         <Input label="Password of that backup" secureTextEntry value={password} onChangeText={setPassword} />
         <Button title="Import backup" variant="secondary" loading={importing.busy} disabled={!file || !password} onPress={() => setConfirming(true)} />
-      </Card>
+      </Disclosure>
       <AppDialog
         visible={confirming}
         title="Replace this wallet?"

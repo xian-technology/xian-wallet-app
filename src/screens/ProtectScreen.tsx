@@ -43,7 +43,8 @@ export function ProtectScreen({ navigation }: RootStackScreenProps<"Protect">) {
     case "sent":
       return <KeysSent />;
     case "replaced":
-      return <OpenChangedKeys publicKey={upgrade.publicKey} look={checkUpgrade}><Others upgrade={upgrade} /></OpenChangedKeys>;
+    case "elsewhere":
+      return <OpenChangedKeys state={upgrade.state} publicKey={upgrade.publicKey} look={checkUpgrade}><Others upgrade={upgrade} /></OpenChangedKeys>;
     case "none":
     case "done":
       return (
@@ -66,9 +67,7 @@ export function ProtectScreen({ navigation }: RootStackScreenProps<"Protect">) {
     default: {
       const notice = upgradeNotice(upgrade)!;
       return (
-        <Screen
-          footer={upgrade.state === "elsewhere" && <Button title="Open a backup file" onPress={() => navigation.navigate("Backup")} />}
-        >
+        <Screen>
           <Txt kind="heading">{notice.title}</Txt>
           <Txt tone="muted">{notice.text}</Txt>
           <KeyedAccount publicKey={upgrade.publicKey} />

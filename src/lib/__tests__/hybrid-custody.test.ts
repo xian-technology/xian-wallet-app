@@ -124,7 +124,7 @@ jest.mock("@xian-tech/client", () => {
   return { ...sdk, parseAccountVault: jest.fn(sdk.parseAccountVault) };
 });
 
-import { XianClient, accountBackupFromMaster, createAccountMaster, encryptAccountBackup, importAccountMaster, MasterAccountTransitionDraft, parseAccountVault, verifyAccountAuthorization } from "@xian-tech/client";
+import { XianClient, accountBackupFromMaster, createAccountMaster, encryptAccountBackup, exportAccountMaster, importAccountMaster, parseAccountVault, verifyAccountAuthorization } from "@xian-tech/client";
 import {
   createWalletController,
   loadUnlockedWalletMaterial,
@@ -145,16 +145,11 @@ describe("mobile hybrid custody with real SDK cryptography", () => {
     const nodeIsAsked = new Promise<void>((asked) => {
       chain.mockImplementationOnce(() => new Promise((resolve) => { nodeIsBack = resolve; asked(); }));
     });
-    const first = controller.accountSecurity({ action: "receive" });
-    const second = controller.accountSecurity({ action: "receive" }).catch((error: Error) => error.message);
+    const first = controller.receiveAddress();
+    const second = controller.receiveAddress().catch((error: Error) => error.message);
     await nodeIsAsked;
     nodeIsBack("local-test");
     await expect(Promise.all([first, second])).resolves.toEqual([publicKey, publicKey]);
-
-    // Everything else is still refused while one of its kind runs.
-    const status = controller.accountSecurity({ action: "status" });
-    await expect(controller.accountSecurity({ action: "submit" })).rejects.toThrow("account operation in progress");
-    await status;
   });
 
   it("holds the keys of many hybrid accounts", async () => {
@@ -172,112 +167,72 @@ describe("mobile hybrid custody with real SDK cryptography", () => {
       const master = createAccountMaster("local-test");
       record = master.record;
       senders.push(accountBackupFromMaster(master, "active").sender);
-      await controller.accountSecurity({
-        action: "restore", file: await encryptAccountBackup(accountBackupFromMaster(master, "active"), password), password
-      });
+      await controller.openAccountFile(await encryptAccountBackup(accountBackupFromMaster(master, "active"), password), password);
     }
     expect(mockStoredState!.accounts!.slice(1).map((account) => account.publicKey)).toEqual(senders);
   }, 60_000);
 
-  it("restores a fresh account, preserves its identity through backup, and signs hybrid transactions", async () => {
+  it("opens an account from its file, changes its keys, keeps it through a backup, and does nothing once locked", async () => {
     mockStoredState = null;
     mockStoredSession = null;
-    let record: unknown = null;
+    const password = "encrypted-master-test", first = createAccountMaster("local-test", undefined, 0, "77".repeat(32), 2, 2);
+    const { sender } = accountBackupFromMaster(first, "active");
+    let record: unknown = first.record;
     jest.spyOn(XianClient.prototype, "getChainId").mockResolvedValue("local-test");
-    jest.spyOn(XianClient.prototype, "getNonce").mockResolvedValue(0);
-    jest
-      .spyOn(XianClient.prototype, "getState")
-      .mockImplementation(async (_, variable) =>
-        variable === "policy" ? { version: 1, enrollment_open: true, transition_chi: 1000 } : record
-      );
-    const broadcast = jest
-      .spyOn(XianClient.prototype, "broadcastTx")
-      .mockImplementation(async (tx) => {
-        expect(mockStoredState!.encryptedAccountVault).toBeTruthy();
-        record = tx.payload.kwargs.record;
-        return {
-          submitted: true,
-          admission: "accepted",
-          finalized: false,
-          mode: "checktx",
-          nonce: tx.payload.nonce,
-          chiSupplied: tx.payload.chi_supplied,
-          response: {}
-        };
-      });
-    const controller = createWalletController();
-    await controller.createWallet({ password: "wallet-password", privateKey: VALID_PRIVATE_KEY });
-    await controller.meetNetwork();
-    const sender = mockStoredState!.publicKey,
-      password = "encrypted-master-test";
-    await controller.accountSecurity({ action: "begin", operation: "enroll" });
-    await expect(controller.accountSecurity({ action: "export" })).rejects.toThrow(/password/i);
-    const active = (await controller.accountSecurity({
-      action: "export",
-      role: "active",
-      password
-    })) as string;
-    expect(JSON.parse(active).kind).toBe("xian-account-master-encrypted");
-    const clearMaster = JSON.stringify(await importAccountMaster(active, password));
-    await expect(controller.accountSecurity({ action: "verify", file: clearMaster, password })).rejects.toThrow();
-    await expect(controller.accountSecurity({ action: "restore", file: clearMaster, password })).rejects.toThrow();
-    const recovery = active; // One master restores either role.
-    await controller.accountSecurity({ action: "verify", role: "active", file: active, password });
-    expect(broadcast).not.toHaveBeenCalled();
-    await controller.accountSecurity({ action: "submit" });
-    expect(mockStoredState!.publicKey).toBe(sender);
-    // New device: unrelated seed. The offline recovery file is the only authority.
-    mockStoredState = null;
-    mockStoredSession = null;
-    const fresh = createWalletController();
-    await fresh.createWallet({ password: "fresh-password", privateKey: "44".repeat(32) });
-    await fresh.meetNetwork();
-    await fresh.enableBiometricUnlock();
-    await fresh.accountSecurity({ action: "restore", file: active, password });
+    const nonce = jest.spyOn(XianClient.prototype, "getNonce").mockResolvedValue(0);
+    jest.spyOn(XianClient.prototype, "getState").mockImplementation(async (contract, variable, keys) => {
+      if (variable === "policy") return { version: 2, transition_chi: 1000 };
+      if (contract === "_accounts") return keys?.[0] === sender ? record : null;
+      return variable === "balances" ? { __fixed__: "100" } : variable === "S" ? 500 : null;
+    });
+    const broadcast = jest.spyOn(XianClient.prototype, "broadcastTx").mockImplementation(async (tx) => {
+      expect(mockStoredState!.encryptedAccountVault).toBeTruthy();
+      record = tx.payload.kwargs.record;
+      return {
+        submitted: true, admission: "accepted", finalized: false, mode: "checktx", nonce: tx.payload.nonce,
+        chiSupplied: tx.payload.chi_supplied, response: {}
+      };
+    });
+    const oldFile = await exportAccountMaster(first, password);
+    const wallet = createWalletController();
+    await wallet.createWallet({ password: "wallet-password", privateKey: "44".repeat(32) });
+    await wallet.meetNetwork();
+    await wallet.enableBiometricUnlock();
+    await expect(wallet.openAccountFile(JSON.stringify(first), password)).rejects.toThrow();
+    expect(await wallet.openAccountFile(oldFile, password)).toEqual({ publicKey: sender });
     expect(mockStoredState!.publicKey).toBe(sender);
     // Its key opens every account of the wallet, the new one too.
-    await fresh.lock();
-    await fresh.unlockWithBiometrics();
-    expect(await fresh.isUnlocked()).toBe(true);
-    await fresh.accountSecurity({
-      action: "begin",
-      operation: "recover",
-      file: recovery,
-      password
-    });
-    const nextActive = (await fresh.accountSecurity({
-      action: "export",
-      role: "active",
-      password
-    })) as string;
-    await fresh.accountSecurity({ action: "verify", role: "active", file: nextActive, password });
-    await fresh.accountSecurity({ action: "submit" });
-    await fresh.accountSecurity({ action: "activate", sender });
-    expect(mockStoredState!.publicKey).toBe(sender);
-    await fresh.lock();
-    await fresh.unlock("fresh-password");
-    expect((await loadUnlockedWalletMaterial())!.state.publicKey).toBe(sender);
-    // Reconcile before locking: the next epoch must not orphan the local identity anchor.
-    const currentMaster = await importAccountMaster(nextActive, password);
-    await expect(fresh.accountSecurity({ action: "begin", operation: "rotate",
-      file: JSON.stringify(currentMaster), password })).rejects.toThrow(/encrypted/);
-    const activeOnly = await encryptAccountBackup(accountBackupFromMaster(currentMaster, "active"), password);
-    await expect(fresh.accountSecurity({ action: "begin", operation: "rotate", file: activeOnly, password })).rejects.toThrow(/role/);
-    await expect(fresh.accountSecurity({ action: "begin", operation: "rotate" })).rejects.toThrow(/recovery/);
-    await expect(fresh.accountSecurity({ action: "begin", operation: "rotate", file: recovery, password })).rejects.toThrow(/current/);
-    await fresh.accountSecurity({ action: "begin", operation: "rotate", file: nextActive, password });
-    const rotatedMaster = await fresh.accountSecurity({ action: "export", password }) as string;
-    await fresh.accountSecurity({ action: "verify", file: rotatedMaster, password });
-    await fresh.accountSecurity({ action: "submit" });
-    const rotation = broadcast.mock.calls.at(-1)![0];
-    expect(verifyAccountAuthorization(currentMaster.record.recovery, currentMaster.record.epoch,
-      rotation.payload, rotation.metadata.auth!.signature, "authority")).toBe(true);
+    await wallet.lock();
+    await wallet.unlockWithBiometrics();
+    expect(await wallet.isUnlocked()).toBe(true);
 
-    await fresh.accountSecurity({ action: "status" });
-    await fresh.lock();
-    await fresh.unlock("fresh-password");
-    expect((await loadUnlockedWalletMaterial())!.state.publicKey).toBe(sender);
-    const full = await fresh.exportWallet("full-backup-password");
+    const cost = "2";
+    expect(await wallet.getKeyChange()).toMatchObject({ state: "from_file", again: { cost, keys: "none" } });
+    const newFile = await wallet.saveKeyChangeBackup(password);
+    expect(await wallet.confirmKeyChange(newFile, password)).toMatchObject({ again: { keys: "saved" } });
+    await expect(wallet.sendKeyChange(cost)).rejects.toMatchObject({ code: "old_file_missing" });
+    // Only the part that signs is not enough: whoever has just that can't take the account over.
+    const activeOnly = await encryptAccountBackup(accountBackupFromMaster(first, "active"), password);
+    await expect(wallet.sendKeyChange(cost, { file: activeOnly, password })).rejects.toThrow(/role/);
+
+    let release!: () => void, entered!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const waiting = new Promise<void>(resolve => { entered = resolve; });
+    nonce.mockImplementationOnce(async () => { entered(); await gate; return 3; });
+    const rejected = expect(wallet.sendKeyChange(cost, { file: oldFile, password })).rejects.toThrow(/locked|changed/);
+    await waiting;
+    await wallet.lock();
+    release();
+    await rejected;
+    expect(broadcast).not.toHaveBeenCalled();
+    await wallet.unlock("wallet-password");
+    await wallet.sendKeyChange(cost, { file: oldFile, password });
+    const { payload, metadata } = broadcast.mock.calls.at(-1)![0];
+    expect(verifyAccountAuthorization(first.record.recovery, first.record.epoch, payload, metadata.auth!.signature, "authority")).toBe(true);
+    expect(await wallet.getKeyChange()).toMatchObject({ state: "from_file", again: { keys: "none" } });
+    expect((await importAccountMaster(newFile, password)).sender).toBe(sender);
+
+    const full = await wallet.exportWallet("full-backup-password");
     expect(full.version).toBe(3);
     const restored = createWalletController();
     await restored.importWalletBackup(full, "full-backup-password");
@@ -286,60 +241,44 @@ describe("mobile hybrid custody with real SDK cryptography", () => {
     await restored.unlock("full-backup-password");
     const material = (await loadUnlockedWalletMaterial())!;
     expect(material.state.publicKey).toBe(sender);
-    const tx = await signWalletTransaction(
-      new XianClient({ rpcUrl: "http://127.0.0.1:26657" }),
-      material.privateKey,
-      {
-        payload: {
-          sender,
-          chain_id: "local-test",
-          contract: "currency",
-          function: "transfer",
-          kwargs: { to: "aa".repeat(32), amount: 1 },
-          nonce: 2,
-          chi_supplied: 10000
-        }
+    const tx = await signWalletTransaction(new XianClient({ rpcUrl: "http://127.0.0.1:26657" }), material.privateKey, {
+      payload: {
+        sender, chain_id: "local-test", contract: "currency", function: "transfer",
+        kwargs: { to: "aa".repeat(32), amount: 1 }, nonce: 2, chi_supplied: 10000
       }
-    );
-    expect(tx.metadata.tx_format).toBe("xian_account_v1");
-    expect(tx.payload.sender).toBe(sender);
-    expect((await importAccountMaster(nextActive, password)).sender).toBe(sender);
-    await restored.accountSecurity({ action: "begin", operation: "rotate", file: rotatedMaster, password });
-    for (const role of ["active"] as const) {
-      const file = await restored.accountSecurity({ action: "export", role, password }) as string;
-      await restored.accountSecurity({ action: "verify", role, file, password });
-    }
-    let release!: () => void, entered!: () => void;
-    const gate = new Promise<void>(resolve => { release = resolve; });
-    const waiting = new Promise<void>(resolve => { entered = resolve; });
-    jest.spyOn(XianClient.prototype, "getNonce").mockImplementationOnce(async () => { entered(); await gate; return 3; });
-    const callsBefore = broadcast.mock.calls.length;
-    const submission = restored.accountSecurity({ action: "submit" });
-    const rejected = expect(submission).rejects.toThrow(/locked|changed/);
-    await waiting;
-    await restored.lock();
-    release();
-    await rejected;
-    expect(broadcast).toHaveBeenCalledTimes(callsBefore);
-    await restored.unlock("full-backup-password");
-    expect(await restored.accountSecurity({ action: "status" })).toEqual({ sender, status: "active" });
-    await restored.accountSecurity({ action: "begin", operation: "rotate", file: rotatedMaster, password });
-    let releaseExport!: (file: string) => void, enteredExport!: () => void;
-    const exportingStarted = new Promise<void>(resolve => { enteredExport = resolve; });
-    const exportSpy = jest.spyOn(MasterAccountTransitionDraft.prototype, "exportMasterBackup").mockImplementation(() => {
-      enteredExport(); return new Promise<string>(resolve => { releaseExport = resolve; });
     });
-    const exporting = restored.accountSecurity({ action: "export", password });
-    const exportRejected = expect(exporting).rejects.toThrow(/locked|changed/);
-    await exportingStarted; await restored.lock(); releaseExport("secret backup must not escape");
-    await exportRejected; exportSpy.mockRestore();
-    await restored.unlock("full-backup-password");
+    expect(tx.metadata.tx_format).toBe("xian_account_v2");
+    expect(tx.payload.sender).toBe(sender);
     // An expired session must not export the vault using leftover in-memory keys.
     mockStoredSession!.expiresAt = Date.now() - 1;
     await expect(restored.exportWallet("new-export-password")).rejects.toThrow(/locked/);
     expect(await loadUnlockedWalletMaterial()).toBeNull();
     jest.restoreAllMocks();
   }, 60000);
+
+  it("gives out no file with keys if the wallet was locked while it was made", async () => {
+    mockStoredState = null;
+    mockStoredSession = null;
+    const master = createAccountMaster("local-test", undefined, 0, "77".repeat(32), 2, 2), { sender } = accountBackupFromMaster(master, "active");
+    jest.spyOn(XianClient.prototype, "getChainId").mockResolvedValue("local-test");
+    let locksAt = Infinity, asked = 0;
+    const wallet = createWalletController();
+    jest.spyOn(XianClient.prototype, "getState").mockImplementation(async (contract, variable, keys) => {
+      if (++asked === locksAt) await wallet.lock();
+      if (variable === "policy") return { version: 2, transition_chi: 1000 };
+      if (contract === "_accounts") return keys?.[0] === sender ? master.record : null;
+      return variable === "balances" ? { __fixed__: "100" } : variable === "S" ? 500 : null;
+    });
+    await wallet.createWallet({ password: "wallet-password", privateKey: VALID_PRIVATE_KEY });
+    await wallet.meetNetwork();
+    await wallet.openAccountFile(await exportAccountMaster(master, "password of the file"), "password of the file");
+    asked = 0;
+    await wallet.saveKeyChangeBackup("password of the file");
+    // The last thing it reads, when the file is already made.
+    locksAt = asked * 2;
+    await expect(wallet.saveKeyChangeBackup("password of the file")).rejects.toThrow(/locked|changed/);
+    jest.restoreAllMocks();
+  }, 60_000);
 });
 
 it.each(["http://127.0.0.1:26657", "http://127.0.0.1:36657"])(
@@ -353,7 +292,7 @@ it.each(["http://127.0.0.1:26657", "http://127.0.0.1:36657"])(
       await controller.createWallet({
         password: "wallet-password", privateKey: VALID_PRIVATE_KEY, rpcUrl, chainId: "expected-chain"
       });
-      await expect(controller.accountSecurity({ action: "receive" })).rejects.toThrow(/runs chain different-chain, but the network is set to expected-chain/);
+      await expect(controller.receiveAddress()).rejects.toThrow(/runs chain different-chain, but the network is set to expected-chain/);
       await expect(controller.meetNetwork()).rejects.toThrow(/runs chain different-chain, but the network is set to expected-chain/);
     } finally {
       jest.restoreAllMocks();
@@ -373,10 +312,10 @@ it("restores the keys of an account of a strict network, and finds them again af
     const controller = createWalletController();
     await controller.createWallet({ password: "wallet-password", privateKey: VALID_PRIVATE_KEY });
     await controller.meetNetwork();
-    await expect(controller.accountSecurity({ action: "receive" })).rejects.toThrow(/can't be used here/);
+    await expect(controller.receiveAddress()).rejects.toThrow(/can't be used here/);
     const otherAccountKey = mockStoredState!.encryptedPrivateKey;
     const password = "master-test-password";
-    await controller.accountSecurity({ action: "restore", password, file: await encryptAccountBackup(accountBackupFromMaster(master, "active"), password) });
+    await controller.openAccountFile(await encryptAccountBackup(accountBackupFromMaster(master, "active"), password), password);
     expect(mockStoredState!.accounts!.map(({ name }) => name)).toEqual(["Account 1", "Recovered account"]);
     await controller.lock();
     await controller.unlock("wallet-password");
@@ -385,7 +324,7 @@ it("restores the keys of an account of a strict network, and finds them again af
     validations.mockClear();
     expect((await loadUnlockedWalletMaterial())?.state.publicKey).toBe(sender);
     expect(validations.mock.calls.length).toBe(0);
-    await expect(controller.accountSecurity({ action: "receive" })).resolves.toBe(sender);
+    await expect(controller.receiveAddress()).resolves.toBe(sender);
     const signingKey = mockStoredState!.encryptedPrivateKey;
     mockStoredState!.encryptedPrivateKey = otherAccountKey;
     expect(await loadUnlockedWalletMaterial()).toBeNull();

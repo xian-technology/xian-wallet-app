@@ -80,7 +80,7 @@ beforeEach(() => {
 describe("the settings root", () => {
   it.each([
     ["Accounts", "Accounts"], ["Names", "Names"], ["Staking", "Staking"], ["Contacts", "Contacts"], ["Recovery phrase", "RecoveryPhrase"], ["Private key", "PrivateKey"],
-    ["Encrypted backup", "Backup"], ["Hybrid account keys", "HybridKeys"], ["Networks", "Networks"], ["Appearance", "Appearance"], ["Auto-lock", "AutoLock"], ["Currency", "Currency"],
+    ["Encrypted backup", "Backup"], ["Change keys", "ChangeKeys"], ["Networks", "Networks"], ["Appearance", "Appearance"], ["Auto-lock", "AutoLock"], ["Currency", "Currency"],
     ["Remove wallet", "RemoveWallet"]
   ])("leads from %s to its own page", async (row, page) => {
     const screen = await render(<SettingsScreen navigation={nav} route={route()} />);
@@ -111,6 +111,8 @@ describe("the settings root", () => {
   it("offers no recovery phrase to a wallet that has none", async () => {
     wallet({ seedSource: "privateKey" }, { phraseUnsaved: true });
     const screen = await render(<SettingsScreen navigation={nav} route={route()} />);
+    // Its keys may come from a file, which can change them.
+    expect(screen.getByText("Change keys")).toBeTruthy();
     expect(screen.queryByText("Recovery phrase")).toBeNull();
     expect(screen.queryByText("Not saved yet")).toBeNull();
   });
@@ -169,9 +171,16 @@ describe("accounts", () => {
     await waitFor(() => expect(controller.addAccount).toHaveBeenCalled());
     expect(screen.queryByLabelText("Remove Alice")).toBeNull();
     await fireEvent.press(screen.getByLabelText("Remove Bob"));
+    expect(screen.getByText(/If it came from a file or you changed its keys, only that file and its password do\.$/)).toBeTruthy();
     expect(controller.removeAccount).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByText("Remove"));
     await waitFor(() => expect(controller.removeAccount).toHaveBeenCalledWith(1));
+  });
+
+  it("leads to the file of an account that no phrase brings back", async () => {
+    const screen = await render(<AccountsScreen />);
+    await fireEvent.press(screen.getByText("Open an account from a file"));
+    expect(mockNavigate).toHaveBeenCalledWith("OpenAccount");
   });
 
   it("adds an account to a wallet made from one key, and asks to save its new phrase", async () => {
@@ -255,6 +264,9 @@ describe("backup", () => {
 
   it("replaces the wallet only after a second yes", async () => {
     const screen = await render(<BackupScreen />);
+    // It takes the wallet away, so it is not beside the backup that saves it.
+    expect(screen.queryByText("Import backup")).toBeNull();
+    await fireEvent.press(screen.getByText("Replace this wallet with a backup"));
     await fireEvent.press(screen.getByText("Paste the contents instead"));
     await fireEvent.changeText(screen.getByLabelText("Backup contents"), JSON.stringify(backup));
     await fireEvent.changeText(screen.getByLabelText("Password of that backup"), "file-pass");
@@ -272,6 +284,7 @@ describe("backup", () => {
       canceled: false, assets: [{ uri: "file://other.json", name: "other.json", lastModified: 0 }]
     });
     const screen = await render(<BackupScreen />);
+    await fireEvent.press(screen.getByText("Replace this wallet with a backup"));
     await fireEvent.press(screen.getByText("Choose backup file"));
     await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.any(String), "danger"));
     expect(screen.getByText("Choose backup file")).toBeTruthy();

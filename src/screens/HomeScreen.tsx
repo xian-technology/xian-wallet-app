@@ -119,6 +119,8 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
   );
   const notice = NETWORK_NOTICES[networkStatus] ?? (nodeWarning && { title: "This node gives odd answers", note: nodeWarning, noteLines: 4 });
   const oldAccount = upgrade && upgradeNotice(upgrade);
+  // Nothing here, and nothing in the way of a first payment.
+  const awaitsXian = state.publicKey && networkStatus === "ready" && balance != null && Number(balance) === 0 && !oldAccount;
   const actionsAtBottom = prefs.quickActionsPosition === "bottom";
 
   return (
@@ -182,6 +184,28 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
             lead={<RowIcon name="layers" tone="sealText" background="bg" />}
             leads="in"
             onPress={() => navigation.navigate("Staking")}
+          />
+        </Group>
+      )}
+
+      {prefs.accountFileWaits ? (
+        <Group tone="sealSoft">
+          <Row
+            title="Open your account file"
+            note="It brings your account into this wallet."
+            lead={<RowIcon name="file-text" tone="sealText" background="bg" />}
+            leads="in"
+            onPress={() => navigation.navigate("OpenAccount")}
+          />
+        </Group>
+      ) : awaitsXian && (
+        <Group tone="sealSoft">
+          <Row
+            title="Get XIAN"
+            note="Share your address with whoever sends it."
+            lead={<RowIcon name="arrow-down" tone="sealText" background="bg" />}
+            leads="in"
+            onPress={() => navigation.navigate("Receive")}
           />
         </Group>
       )}

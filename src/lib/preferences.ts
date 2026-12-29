@@ -14,6 +14,10 @@ export interface Preferences {
   theme: Theme;
   /** The user has a recovery phrase and has not confirmed saving it. */
   phraseUnsaved: boolean;
+  /** The wallet was just made or brought back, and the steps after that are not over. */
+  afterSetup: "created" | "restored" | null;
+  /** The wallet was made for the account of a file that is not open yet. */
+  accountFileWaits: boolean;
   autoLockMinutes: AutoLockMinutes;
   fiatCurrency: FiatCurrency;
   /** Home shows the balance in the fiat currency instead of XIAN. */
@@ -25,6 +29,8 @@ export const DEFAULT_PREFERENCES: Preferences = {
   hideQuickActionLabels: false,
   theme: "system",
   phraseUnsaved: false,
+  afterSetup: null,
+  accountFileWaits: false,
   autoLockMinutes: 5,
   fiatCurrency: "USD",
   showFiat: false,

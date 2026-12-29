@@ -123,6 +123,31 @@ describe("home", () => {
     expect(screen.queryByText("Save your recovery phrase")).toBeNull();
   });
 
+  it("leads an account without XIAN to its address, and first to a file that waits", async () => {
+    const home = () => <HomeScreen navigation={navigation} route={{} as never} />;
+    const given = mockUseWallet();
+    const show = (change: object, state: object = {}) => mockUseWallet.mockReturnValue({
+      ...given, networkStatus: "ready", ...change, state: { ...given.state, publicKey: "ab".repeat(32), assetBalances: { currency: "0" }, ...state }
+    });
+    show({});
+    const screen = await render(home());
+    await fireEvent.press(screen.getByText("Get XIAN"));
+    expect(mockNavigate).toHaveBeenLastCalledWith("Receive");
+    for (const [change, state] of [
+      [{}, { assetBalances: { currency: "1.5" } }], [{}, { assetBalances: {} }], [{ networkStatus: "unreachable" }, {}],
+      [{ upgrade: { state: "replaced", publicKey: "ab".repeat(32), others: [] } }, {}]
+    ]) {
+      show(change!, state);
+      await screen.rerender(home());
+      expect(screen.queryByText("Get XIAN")).toBeNull();
+    }
+    show({ prefs: { ...given.prefs, accountFileWaits: true } });
+    await screen.rerender(home());
+    expect(screen.queryByText("Get XIAN")).toBeNull();
+    await fireEvent.press(screen.getByText("Open your account file"));
+    expect(mockNavigate).toHaveBeenLastCalledWith("OpenAccount");
+  });
+
   it("opens an asset and says how many are left out", async () => {
     wallet({ assetNetworkStates: { local: { con_rose: { hidden: true } } } });
     const hidden = await render(<HomeScreen navigation={navigation} route={{} as never} />);

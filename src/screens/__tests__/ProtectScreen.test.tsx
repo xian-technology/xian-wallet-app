@@ -83,20 +83,16 @@ it("says how much is missing, with the address to send it to and no step", async
   expect(screen.queryByRole("button", { name: /Protect account|Save backup/ })).toBeNull();
 });
 
-it.each(["none", "done", "elsewhere", "unlisted", "closed", "sent"] as const)("offers no step to an account that is %s", async (state) => {
+it.each(["none", "done", "unlisted", "closed", "sent"] as const)("offers no step to an account that is %s", async (state) => {
   const screen = await show({ ...account, state, others: state === "done" ? ["Savings"] : [] });
   expect(screen.queryByRole("button", { name: /Protect account|Save backup/ })).toBeNull();
   if (state === "done") expect(said(screen)).toContain("Savings");
   if (state === "sent") expect(said(screen)).toContain("nothing gets lost");
-  if (state === "elsewhere") {
-    await fireEvent.press(screen.getByRole("button", { name: "Open a backup file" }));
-    expect(mockNavigate).toHaveBeenCalledWith("Backup");
-  }
 });
 
-it("opens the file where the keys were changed", async () => {
-  const screen = await show({ ...account, state: "replaced" });
-  expect(said(screen)).toContain("If it wasn't you");
+it.each([["replaced", "If it wasn't you"], ["elsewhere", "only that person"]] as const)("opens the file where the keys were changed: %s", async (state, truth) => {
+  const screen = await show({ ...account, state });
+  expect(said(screen)).toContain(truth);
   expect(disabled(screen, "Choose the backup file")).toBe(true);
   mockPick.mockResolvedValue({ name: "file.json", contents: "{}" });
   await fireEvent.changeText(screen.getByLabelText("Password of the file"), "password of the file");
@@ -110,7 +106,7 @@ it("uses no technical words", async () => {
     ...(["none", "done", "elsewhere", "unlisted", "closed", "sent"] as const).map((state) => ({ ...account, state }))];
   for (const state of states) {
     const screen = await show(state);
-    expect(said(screen).replace("Hybrid account keys", "")).not.toMatch(/enrol|ML-DSA|legacy|hybrid|chi\b/i);
+    expect(said(screen)).not.toMatch(/enrol|ML-DSA|legacy|hybrid|chi\b/i);
     await screen.unmount();
   }
 });
@@ -126,6 +122,13 @@ it("puts the reason in place of a page that needs the new keys, and the page bac
     mockUpgrade = upgrade;
     await act(async () => { await screen.rerender(<Page />); });
     expect(screen.getByText("the form")).toBeTruthy();
+  }
+  for (const state of ["replaced", "elsewhere"] as const) {
+    mockUpgrade = { ...account, state };
+    await act(async () => { await screen.rerender(<Page />); });
+    mockNavigate.mockClear();
+    await fireEvent.press(screen.getByRole("button", { name: "Open the backup file" }));
+    expect(mockNavigate).toHaveBeenCalledWith("Protect");
   }
   mockMissing = ACCOUNT_TEXT.waiting;
   await act(async () => { await screen.rerender(<Page />); });

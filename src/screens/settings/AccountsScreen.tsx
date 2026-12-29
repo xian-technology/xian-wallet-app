@@ -74,8 +74,9 @@ export function AccountsScreen() {
       </Group>
       <Group>
         <Row title="Add account" icon="plus" disabled={busy} onPress={() => void add()} />
+        <Row title="Open an account from a file" icon="file-text" leads="in" disabled={busy} onPress={() => navigation.navigate("OpenAccount")} />
       </Group>
-      <Txt kind="note" tone="muted">An account that you add is free and ready at once. Your recovery phrase brings it back.</Txt>
+      <Txt kind="note" tone="muted">A new account is free and ready at once. Your recovery phrase brings it back.</Txt>
 
       <AppDialog
         visible={renaming != null}
@@ -98,7 +99,7 @@ export function AccountsScreen() {
       <ConfirmDialog
         visible={removing != null}
         title={`Remove ${removing?.name ?? "account"}?`}
-        message="Your recovery phrase can bring this account back. If you changed its keys, keep their backup file too."
+        message="Your recovery phrase can bring this account back. If it came from a file or you changed its keys, only that file and its password do."
         confirmTitle="Remove"
         loading={busy}
         onCancel={() => setRemoving(null)}

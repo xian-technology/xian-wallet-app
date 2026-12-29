@@ -1,5 +1,5 @@
 import {parsePrivateProfiles} from "@xian-tech/client/matrict-product";
-import { ACCOUNT_TEXT, AccountUpgradeVault, MasterAccountTransitionDraft, UpgradeError, XianAccount, XianClient, accountWith, askNetwork, canonicalAccountJson, exportAccountMaster, decodeRuntime, freePlace, missingNewAccounts, newAccountOf, nextAccount, oldPhraseKeys, oldPrivateKey, parseAccountVault, parseKnownChains, privateKeyAccount, uncheckedAddressText, upgradeNotice, withNetworkFacts, withNewAccounts, withShownAddress, withUsableAddress, type AccountBackup, type AccountKeyRole, type AccountOperation, type AccountUpgradeStatus, type KeyChangeStatus, type StoredWalletAccount, type XianSigner, type XianUnsignedTransaction } from "@xian-tech/client";
+import { ACCOUNT_TEXT, AccountUpgradeVault, UpgradeError, XianAccount, XianClient, accountWith, askNetwork, canonicalAccountJson, exportAccountMaster, decodeRuntime, freePlace, missingNewAccounts, newAccountOf, nextAccount, oldPhraseKeys, oldPrivateKey, parseAccountVault, parseKnownChains, privateKeyAccount, uncheckedAddressText, upgradeNotice, withNetworkFacts, withNewAccounts, withShownAddress, withUsableAddress, type AccountUpgradeStatus, type KeyChangeStatus, type StoredWalletAccount, type XianSigner, type XianUnsignedTransaction } from "@xian-tech/client";
 /**
  * Mobile wallet controller — portable business logic.
  * This keeps wallet storage semantics aligned with wallet-core while using
@@ -527,8 +527,6 @@ export async function extendUnlockedSession(): Promise<number | null> {
 }
 
 export function createWalletController() {
-  let accountDraft: { context: string; draft: MasterAccountTransitionDraft; operation: AccountOperation; authority?: string | AccountBackup } | null = null;
-  let accountBusy = false;
   let unlockedMnemonic: string | null = null;
   let unlockedSessionKey: string | null = null;
   let handLocked = false;
@@ -573,7 +571,6 @@ export function createWalletController() {
   async function clearSession(): Promise<void> {
     sessionGeneration++;
     verifiedIdentity = undefined;
-    accountDraft = null;
     unlockedMnemonic = null;
     unlockedSessionKey = null;
     await sessionOperations.run(() => store.clearUnlockedSession());
@@ -626,11 +623,12 @@ export function createWalletController() {
     await persistSession();
   }
 
-  /** One step of the active account to new keys. `tell`: a refusal by the network is part of the answer, not an error. */
+  /** One step of the active account to new keys. `tell`: a refusal by the network is part of the answer, not an error, as long as the holder can try again. */
   function runNewKeys<S extends { state: string }>(
     step: NewKeysStep, tell: boolean, look: (vault: AccountUpgradeVault, sender: string, accounts: StoredWalletAccount[]) => Promise<S>
   ): Promise<S & { publicKey: string; error?: string }> {
     return accountOperations.run(async () => {
+      const generation = sessionGeneration;
       const { material, client, chainId } = await openNetwork();
       const publicKey = requireAddress(material.state);
       await chainId();
@@ -640,7 +638,9 @@ export function createWalletController() {
         throw cause;
       });
       const status = await look(vault, publicKey, material.state.accounts ?? []);
-      return { publicKey, ...status, ...(error && status.state === "open" ? { error } : {}) };
+      // A file with keys must not leave a wallet that was locked meanwhile.
+      if (generation !== sessionGeneration) throw new Error("wallet locked or changed during account operation");
+      return { publicKey, ...status, ...(error && (status.state === "open" || "again" in status) ? { error } : {}) };
     });
   }
 
@@ -755,84 +755,34 @@ export function createWalletController() {
     /** The file that the holder opened again. */
     confirmKeyChange: (file: string, password: string) => runKeyChange((vault, sender) => vault.confirmKeyChange(sender, file, password)),
 
-    /** Signs with the authority of the recovery phrase and sends, for the cost that the holder saw. */
-    sendKeyChange: (cost: string) => runKeyChange((vault, sender) => vault.sendKeyChange(sender, cost)),
+    /** Signs and sends, for the cost that the holder saw. `old` is the backup file from before, if the recovery phrase can't change the keys. */
+    sendKeyChange: (cost: string, old?: { file: string; password: string }) => runKeyChange(async (vault, sender) =>
+      vault.sendKeyChange(sender, cost, old && await vault.readCredential(old.file, old.password, "recovery", sender, decryptWalletBackup))),
 
     /** Takes the current keys of the active account from the file that was saved when they were changed. */
     openChangedKeys: (file: string, password: string) => runUpgrade((vault, sender) => vault.openFile(sender, file, password, decryptWalletBackup)),
 
-    async accountSecurity(input: { action: "begin" | "export" | "verify" | "submit" | "status" | "retry" | "restore" | "activate" | "archive" | "receive"; operation?: AccountOperation; role?: AccountKeyRole; file?: string; password?: string; sender?: string }): Promise<unknown> {
-      // Looking at the receive address waits its turn: pages ask again whenever the node comes or goes.
-      const onlyLooks = input.action === "receive";
-      if (accountBusy && !onlyLooks) throw new Error("account operation in progress");
-      accountBusy ||= !onlyLooks;
-      return accountOperations.run(async () => { try {
-        if (onlyLooks) return await receiveAddress();
-        const generation = sessionGeneration;
-        const { material, client, chainId: serving } = await openNetwork();
-        const { state } = material, chainId = await serving();
-        const vault = mobileAccountVault(material, client), sender = input.sender || state.publicKey;
-        if (input.action === "begin") {
-          accountDraft = null;
-          const operation = input.operation ?? "enroll";
-          if (operation === "enroll" && sender !== state.publicKey) throw new Error("enrollment must use the exact selected account address");
-          if (operation === "enroll" && (await vault.policy()).lists_accounts) throw new Error('Use "Protect your account" on the home page for this account.');
-          let authority: string | AccountBackup = material.privateKey;
-          let target = sender;
-          if (operation === "rotate" || operation === "recover") {
-            if (!input.file) throw new Error("Open the current master or recovery backup to replace account keys.");
-            authority = await vault.readCredential(input.file, input.password ?? "", "recovery", sender, decryptWalletBackup);
-            target = authority.sender;
-            if (operation === "rotate" && target !== sender) throw new Error("backup belongs to another account");
-            if (authority.chain_id !== chainId) throw new Error("backup belongs to another chain");
-            if (canonicalAccountJson(authority.record) !== canonicalAccountJson(await vault.record(target))) throw new Error("backup is not the current recovery authority for this account");
-          }
-          const draft = await vault.begin(target, operation);
-          const latest = await loadUnlockedWalletMaterial();
-          if (generation !== sessionGeneration || !latest || latest.sessionKey !== material.sessionKey || accountContext(latest.state) !== accountContext(state)) throw new Error("wallet locked or changed during account operation");
-          accountDraft = { context: accountContext(state), draft, operation, authority };
-          return { sender: draft.active.sender, ready: false };
-        }
-        if (input.action === "status") return { sender, status: await vault.reconcile(sender) };
-        if (input.action === "retry") return vault.retry(sender);
-        if (input.action === "archive") { await vault.archivePending(sender); return { sender, status: "attempt archived; its keys are retained in case it commits later" }; }
-        if (input.action === "restore" || input.action === "activate") {
-          const backup = input.action === "restore" ? await vault.readCredential(input.file ?? "", input.password ?? "", "active", sender, decryptWalletBackup) : await vault.active(sender);
-          if (input.action === "restore") await vault.importActive(backup);
-          const encryptedPrivateKey = await encryptPrivateKeyWithSessionKey(backup.secret.ed25519_seed, material.sessionKey);
-          await updateWalletState((current) => {
-            if (generation !== sessionGeneration || accountContext(current) !== accountContext(state)) throw new Error("wallet locked or changed during account activation");
-            const accounts = current.accounts ?? [], known = accountWith(accounts, backup.sender);
-            const account = known ?? { index: freePlace(accounts).index, name: input.action === "activate" ? "Hybrid account" : "Recovered account", publicKey: backup.sender, encryptedPrivateKey, newAccount: null };
-            const next = withUsableAddress({ ...current, accounts: known ? accounts : [...accounts, account] }, chainId, account.publicKey);
-            return withShownAddress(next, { index: account.index, address: backup.sender });
-          });
-          return { sender: backup.sender, status: "active" };
-        }
-        const current = accountDraft;
-        if (!current) throw new Error("start a new transition; no transaction was submitted");
-        if (current.context !== accountContext(state)) throw new Error("wallet changed during backup verification; start a new transition");
-        if (current.draft.active.chain_id !== chainId) throw new Error("network changed during backup verification");
-        const assertDraftContext = async () => {
-          const latest = await loadUnlockedWalletMaterial();
-          if (generation !== sessionGeneration || accountDraft !== current || !latest ||
-              latest.sessionKey !== material.sessionKey || accountContext(latest.state) !== current.context)
-            throw new Error("wallet locked or changed during master backup operation");
-        };
-        if (input.action === "export") {
-          const file = await current.draft.exportMasterBackup(input.password ?? "");
-          await assertDraftContext();
-          return file;
-        }
-        if (input.action === "verify") {
-          await current.draft.verifyMasterBackup(input.file ?? "", input.password ?? "");
-          await assertDraftContext();
-          return { ready: current.draft.ready };
-        }
-        if (input.action === "submit") { try { return await vault.submit(current.draft, current.operation, current.authority); } finally { accountDraft = null; } }
-        throw new Error("unsupported account action");
-      } finally { if (!onlyLooks) accountBusy = false; } });
-    },
+    receiveAddress: () => accountOperations.run(receiveAddress),
+
+    /** Adds the account of a backup file to this wallet and uses it. `sender` says which one, if the file has several. */
+    openAccountFile: (file: string, password: string, sender = "") => accountOperations.run(async (): Promise<{ publicKey: string }> => {
+      const generation = sessionGeneration;
+      const { material, client, chainId: serving } = await openNetwork();
+      const { state } = material, chainId = await serving();
+      const vault = mobileAccountVault(material, client);
+      const backup = await vault.readCredential(file, password, "active", sender, decryptWalletBackup);
+      await vault.importActive(backup);
+      const encryptedPrivateKey = await encryptPrivateKeyWithSessionKey(backup.secret.ed25519_seed, material.sessionKey);
+      await updateWalletState((current) => {
+        if (generation !== sessionGeneration || accountContext(current) !== accountContext(state)) throw new Error("wallet locked or changed during account activation");
+        const accounts = current.accounts ?? [], known = accountWith(accounts, backup.sender);
+        const account = known ?? { index: freePlace(accounts).index, name: "Recovered account", publicKey: backup.sender, encryptedPrivateKey, newAccount: null };
+        const next = withUsableAddress({ ...current, accounts: known ? accounts : [...accounts, account] }, chainId, account.publicKey);
+        return withShownAddress(next, { index: account.index, address: backup.sender });
+      });
+      return { publicKey: backup.sender };
+    }),
+
     async createWallet(opts: {
       password: string;
       mnemonic?: string;

@@ -1,5 +1,6 @@
 import React from "react";
 import type { NetworkPreset } from "../lib/network-presets";
+import { Disclosure } from "./Disclosure";
 import { CODE_INPUT, Input } from "./Input";
 import { Group, ToggleRow } from "./Row";
 
@@ -24,12 +25,15 @@ export function networkFromDraft(draft: NetworkDraft): Omit<NetworkPreset, "id">
   };
 }
 
-export function NetworkFields({ draft, onChange }: { draft: NetworkDraft; onChange: (draft: NetworkDraft) => void }) {
+/** `folded` shows only the address of the node, which is all that somebody needs who just connects. */
+export function NetworkFields({ draft, onChange, folded }: { draft: NetworkDraft; onChange: (draft: NetworkDraft) => void; folded?: boolean }) {
   const change = (field: keyof NetworkDraft) => (value: string) => onChange({ ...draft, [field]: value });
-  return (
+  const name = <Input label="Name" value={draft.name} onChangeText={change("name")} placeholder="e.g. Local node" />;
+  const address = (
+    <Input {...CODE_INPUT} mono label={folded ? "Node address" : "RPC URL"} value={draft.rpcUrl} onChangeText={change("rpcUrl")} placeholder="https://…" keyboardType="url" />
+  );
+  const rest = (
     <>
-      <Input label="Name" value={draft.name} onChangeText={change("name")} placeholder="e.g. Local node" />
-      <Input {...CODE_INPUT} mono label="RPC URL" value={draft.rpcUrl} onChangeText={change("rpcUrl")} placeholder="https://…" keyboardType="url" />
       <Input {...CODE_INPUT} mono label="Expected chain ID" value={draft.chainId} onChangeText={change("chainId")} placeholder="Optional, e.g. xian-local-1" />
       <Input {...CODE_INPUT} mono label="Dashboard URL" value={draft.dashboardUrl} onChangeText={change("dashboardUrl")} placeholder="Optional, for the block explorer" keyboardType="url" />
       <Group>
@@ -42,4 +46,5 @@ export function NetworkFields({ draft, onChange }: { draft: NetworkDraft; onChan
       </Group>
     </>
   );
+  return folded ? <>{address}<Disclosure title="More settings">{name}{rest}</Disclosure></> : <>{name}{address}{rest}</>;
 }

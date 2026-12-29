@@ -11,6 +11,7 @@ import { AddressBlock, shortAddress } from "./Address";
 import { Banner } from "./Banner";
 import { Button } from "./Button";
 import { Card, Fact } from "./Card";
+import { ChosenFile, NO_FILE, type BackupFile } from "./ChosenFile";
 import { Disclosure } from "./Disclosure";
 import { Input } from "./Input";
 import { Screen, Working } from "./Screen";
@@ -32,7 +33,9 @@ export interface NewKeysWay {
   };
   makeFile(password: string): Promise<string>;
   checkFile(file: string, password: string): Promise<unknown>;
-  send(cost: string): Promise<unknown>;
+  /** The keys that allow the change are in the file from before, which the last step asks for. */
+  needsFile?: true;
+  send(cost: string, old?: BackupFile): Promise<unknown>;
   look(): Promise<unknown>;
 }
 type Open = NewKeysOpen & { publicKey: string; error?: string };
@@ -63,12 +66,12 @@ export function KeyedAccount({ publicKey, children }: { publicKey: string; child
   );
 }
 
-/** The recovery phrase is here, the keys are in a file: opened here, the account works again in its place. */
-export function OpenChangedKeys({ publicKey, look, children }: { publicKey: string; look: () => Promise<unknown>; children?: React.ReactNode }) {
+/** The account is here, its current keys are in a file: opened here, it works again in its place. */
+export function OpenChangedKeys({ state, publicKey, look, children }: { state: "replaced" | "elsewhere"; publicKey: string; look: () => Promise<unknown>; children?: React.ReactNode }) {
   const { controller, showToast } = useWallet();
   const opening = useTask();
   const [password, setPassword] = useState("");
-  const { title, text } = upgradeNotice({ state: "replaced" })!;
+  const { title, text } = upgradeNotice({ state })!;
   const open = () => opening.run(async () => {
     const file = await pickWalletBackup();
     if (!file) return;
@@ -118,6 +121,7 @@ function Steps({ open, way, children }: Props) {
   const [password, setPassword] = useState("");
   const [repeated, setRepeated] = useState("");
   const [filePassword, setFilePassword] = useState("");
+  const [old, setOld] = useState(NO_FILE);
   const busy = saving.busy || checking.busy || sending.busy;
   const saved = open.keys === "saved";
   const { words } = way;
@@ -143,7 +147,7 @@ function Steps({ open, way, children }: Props) {
   });
   const send = () => sending.run(async () => {
     try {
-      await way.send(open.cost);
+      await way.send(open.cost, way.needsFile && old);
     } finally {
       await way.look().catch(() => undefined);
     }
@@ -184,7 +188,9 @@ function Steps({ open, way, children }: Props) {
           <Txt>{words.hurry}</Txt>
         </View>
         {open.error && <Banner tone="danger">{open.error}</Banner>}
-        <Button title={`${words.button} for ${open.cost} XIAN`} variant="sign" loading={sending.busy} disabled={busy || !saved} onPress={() => void send()} />
+        {way.needsFile && <ChosenFile title="Choose the file from before" file={old} onChange={setOld} disabled={busy || !saved} />}
+        <Button title={`${words.button} for ${open.cost} XIAN`} variant="sign" loading={sending.busy} disabled={busy || !saved || (way.needsFile && !(old.contents && old.password))} onPress={() => void send()} />
+        {sending.busy && <Txt kind="note" tone="muted">This takes up to a minute. Keep the wallet open.</Txt>}
       </Step>
     </Screen>
   );

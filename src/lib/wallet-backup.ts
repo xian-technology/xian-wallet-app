@@ -11,6 +11,9 @@ import {
 
 const ENCODER = new TextEncoder();
 const DECODER = new TextDecoder();
+/** The encrypted file of one account, not that of a whole wallet. */
+export const isAccountFile = (text: string): boolean => /"kind"\s*:\s*"xian-account-(master|backup)-encrypted"/.test(text);
+
 export const WALLET_BACKUP_KDF_ITERATIONS = WALLET_KDF_ITERATIONS;
 
 export interface WalletBackupPayload {

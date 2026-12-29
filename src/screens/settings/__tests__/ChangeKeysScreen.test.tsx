@@ -4,6 +4,7 @@ import type { WalletKeyChange } from "../../../lib/wallet-controller";
 
 const me = { publicKey: "cd".repeat(32) };
 type Open = Extract<WalletKeyChange, { state: "open" }>;
+const again = { state: "open", cost: "8.192", balance: "20", missing: null, left: "11.808", keys: "none" } as const;
 const open: Open = { ...me, state: "open", cost: "8.192", balance: "20", missing: null, left: "11.808", keys: "none" };
 
 const mockController = { getKeyChange: jest.fn(), saveKeyChangeBackup: jest.fn(), confirmKeyChange: jest.fn(), sendKeyChange: jest.fn(), openChangedKeys: jest.fn() };
@@ -62,9 +63,17 @@ it("recommends a new wallet first and then goes through the three steps", async 
   const third = await show({ ...open, keys: "saved" });
   mockController.getKeyChange.mockResolvedValue({ ...me, state: "sent" });
   await fireEvent.press(button(third, "Change keys for 8.192 XIAN"));
-  await waitFor(() => expect(mockController.sendKeyChange).toHaveBeenCalledWith("8.192"));
+  await waitFor(() => expect(mockController.sendKeyChange).toHaveBeenCalledWith("8.192", undefined));
   // The home page has to know that the account waits.
   expect(mockCheckUpgrade).toHaveBeenCalled();
+});
+
+it("says why nothing seems to happen while the phone signs", async () => {
+  const screen = await show({ ...open, keys: "saved" });
+  expect(said(screen)).not.toContain("up to a minute");
+  mockController.sendKeyChange.mockReturnValueOnce(new Promise(() => undefined));
+  await fireEvent.press(button(screen, "Change keys for 8.192 XIAN"));
+  await waitFor(() => expect(said(screen)).toContain("This takes up to a minute. Keep the wallet open."));
 });
 
 it("goes on by itself while the network decides", async () => {
@@ -74,7 +83,7 @@ it("goes on by itself while the network decides", async () => {
     const screen = await render(<ChangeKeysScreen {...({ navigation } as object as React.ComponentProps<typeof ChangeKeysScreen>)} />);
     await act(async () => { await jest.advanceTimersByTimeAsync(0); });
     expect(said(screen)).toContain("nothing gets lost");
-    mockController.getKeyChange.mockResolvedValue({ ...me, state: "changed" });
+    mockController.getKeyChange.mockResolvedValue({ ...me, state: "changed", again });
     await act(async () => { await jest.advanceTimersByTimeAsync(5_000); });
     expect(said(screen)).toContain("recovery phrase alone doesn't open it");
     const asked = mockController.getKeyChange.mock.calls.length;
@@ -88,22 +97,64 @@ it("goes on by itself while the network decides", async () => {
 it("has an answer for every account that can't", async () => {
   const cases: Array<[WalletKeyChange, RegExp]> = [
     [{ ...me, state: "unused" }, /never sent anything.*create a new wallet and send everything there/],
-    [{ ...me, state: "not_from_phrase" }, /needs? its backup file/],
+    [{ ...me, state: "not_from_phrase" }, /can't be changed here/],
     [{ ...open, balance: "3", missing: "5.192", left: null }, /Get 5.192 XIAN/]
   ];
   for (const [change, words] of cases) {
     const screen = await show(change);
     expect(said(screen)).toMatch(words);
     expect(screen.queryByRole("button", { name: /Change keys for|Save backup/ })).toBeNull();
-    expect(said(screen).replaceAll("Hybrid account keys", "")).not.toMatch(/rotat|epoch|master|policy|legacy|hybrid|chi\b/i);
+    expect(said(screen)).not.toMatch(/rotat|epoch|master|policy|legacy|hybrid|chi\b/i);
     await screen.unmount();
   }
 });
 
-it("leads on to the change with a file", async () => {
-  const screen = await show({ ...me, state: "changed" });
-  await fireEvent.press(button(screen, "Hybrid account keys"));
-  expect(navigation.navigate).toHaveBeenCalledWith("HybridKeys");
+it("changes the keys again with the backup file from before", async () => {
+  const screen = await show({ ...me, state: "changed", again });
+  expect(said(screen)).toContain("This account has other keys");
+  expect(screen.queryByText("Save your backup")).toBeNull();
+  await fireEvent.press(button(screen, "Change them again"));
+  expect(said(screen)).toContain("the backup file from before no longer opens it");
+  expect(disabled(screen, "Change keys for 8.192 XIAN")).toBe(true);
+  await screen.unmount();
+
+  // The keys wait: no need to begin again.
+  const last = await show({ ...me, state: "changed", again: { ...again, keys: "saved" }, error: "The network refused it." });
+  expect(said(last)).toContain("The network refused it.");
+  expect(disabled(last, "Change keys for 8.192 XIAN")).toBe(true);
+  mockPick.mockResolvedValue({ name: "before.json", contents: "the old file" });
+  await fireEvent.press(button(last, "Choose the file from before"));
+  await last.findByText("before.json");
+  expect(disabled(last, "Change keys for 8.192 XIAN")).toBe(true);
+  await fireEvent.changeText(last.getByLabelText("Its password"), "old password");
+  mockController.getKeyChange.mockResolvedValue({ ...me, state: "changed", again });
+  await fireEvent.press(button(last, "Change keys for 8.192 XIAN"));
+  await waitFor(() => expect(mockController.sendKeyChange).toHaveBeenCalledWith("8.192", { file: "the old file", password: "old password" }));
+  // The network may be done before the wallet looks.
+  expect(await last.findByText("Your account has its new keys")).toBeTruthy();
+  expect(said(last)).toContain("Your recovery phrase alone and older files don");
+  await fireEvent.press(button(last, "Done"));
+  expect(navigation.popToTop).toHaveBeenCalled();
+});
+
+it("stays at the last step if the file from before is not the right one", async () => {
+  const screen = await show({ ...me, state: "from_file", again: { ...again, keys: "saved" } });
+  mockPick.mockResolvedValue({ name: "new.json", contents: "the new file" });
+  await fireEvent.press(button(screen, "Choose the file from before"));
+  await fireEvent.changeText(await screen.findByLabelText("Its password"), "password");
+  mockController.sendKeyChange.mockRejectedValueOnce(new Error("Choose the backup file from before."));
+  await fireEvent.press(button(screen, "Change keys for 8.192 XIAN"));
+  await waitFor(() => expect(mockToast).toHaveBeenCalledWith("Choose the backup file from before.", "danger"));
+  expect(screen.getByText("new.json")).toBeTruthy();
+  expect(screen.queryByText("Your account has its new keys")).toBeNull();
+});
+
+it("doesn't speak of a recovery phrase to an account that came from a file", async () => {
+  const screen = await show({ ...me, state: "from_file", again });
+  expect(said(screen)).toContain("You need the backup file you have now, and you get a new one.");
+  await fireEvent.press(button(screen, "Start"));
+  expect(screen.getByText("Save your backup")).toBeTruthy();
+  expect(said(screen)).not.toMatch(/recovery phrase|rotat|epoch|master|policy|legacy|hybrid|chi\b/i);
 });
 
 it("opens the file where the keys were changed", async () => {

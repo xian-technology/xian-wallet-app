@@ -49,7 +49,10 @@ type Controller = ReturnType<typeof createWalletController>;
 /** Changed keys come back only from their file, and then the page looks by itself. */
 const onItsWay = ({ state }: WalletUpgrade) => state === "open" || state === "sent";
 /** The network, or somebody who sends XIAN, has to do something. */
-const waitsForOthers = (change: WalletKeyChange) => change.state === "sent" || (change.state === "open" && change.missing !== null);
+const waitsForOthers = (change: WalletKeyChange) => {
+  const open = "again" in change ? change.again : change;
+  return open.state === "sent" || (open.state === "open" && open.missing !== null);
+};
 
 /** An old account on its way to new keys. */
 export function useUpgrade({ controller, ...watched }: Watched & { controller: Pick<Controller, "getUpgrade"> }) {

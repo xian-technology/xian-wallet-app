@@ -11,18 +11,35 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 - **Apps shows what you can use, not only what is connected.** The page lists the apps for Xian
   on the network in use, like SnakX and Xian DAO, and opens them with one tap. All eight apps
   have an address on `xian-mainnet-1`; other networks show none.
+- **The wallet leads you through its setup.** A new wallet counts its steps. If no network
+  answers afterwards, a page asks for the address of a node, instead of ending on a wallet that can't
+  reach anything. The step waits if you close the app.
+- **A restored account says by itself what it needs**, for example its backup file, and leads
+  there. Before, you had to find a notice on Home.
+- **Open an account from a file**, under Accounts and from the first page of a new wallet. Before,
+  the start page refused the file of a single account.
+- Home tells an empty account how it gets XIAN.
 
 ### Changed
 
 - Connected apps are at the top of the same page. **⋯** shows what an app may do, what it runs
   without asking, up to which fee and for which account, and ends the connection or a single rule.
 - **Scan code** is at the top of Apps. You paste a WalletConnect URI there too.
+- **Change keys works for every account**, in the same three steps. For an account with a backup
+  file, the last step asks for that file. The wallet sends once and follows the change by itself.
+- Encrypted backup shows the export first. Replacing the wallet with a backup is folded away.
+- **Settings, Hybrid account keys is gone**, the page with ten buttons. Two rare tasks on it are now only
+  in the command line wallet: enrolling an address on test networks with older rules, and files that hold
+  only recovery keys.
 
 ### Fixed
 
 - On an iPhone, a request from a site never appeared if another sheet was open at that moment.
   Now it takes the place of that sheet, which comes back after your answer.
 - The wallet no longer says that it may not use the camera while the phone still asks you.
+- Keys are not handed over anymore if the wallet is locked while it prepares the backup file.
+- The question before you remove an account no longer promises that the recovery phrase brings back
+  an account that came from a file.
 
 ## 0.7.1 - 2026-12-28
 

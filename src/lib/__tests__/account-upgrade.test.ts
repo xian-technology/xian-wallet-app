@@ -196,7 +196,7 @@ describe("the way of an old account to its new keys on the phone", () => {
     ["protected elsewhere", false, (network: Network) => { network.records.set(ADDRESS, createAccountMaster("strict-test", ADDRESS, 0, "77".repeat(32), 2).record); }]
   ])("lets an account receive only where the money is not lost: %s", async (_what, allowed, change) => {
     change(await imported());
-    const receive = app().accountSecurity({ action: "receive" });
+    const receive = app().receiveAddress();
     if (allowed) expect(await receive).toBe(ADDRESS);
     else await expect(receive).rejects.toThrow(/Don't send anything here|only that person/);
   });
@@ -212,11 +212,6 @@ describe("the way of an old account to its new keys on the phone", () => {
     await expect(pay()).rejects.toThrow(/hybrid keys unavailable/);
   });
 
-  it("does not make a second set of keys on the page for account keys", async () => {
-    await imported();
-    await expect(app().accountSecurity({ action: "begin", operation: "enroll" })).rejects.toThrow(/Protect your account/);
-  }, 30_000);
-
   it("does nothing for a locked wallet or with a short password", async () => {
     await imported();
     await expect(app().saveUpgradeBackup("short")).rejects.toThrow(/12 characters/);
@@ -225,44 +220,44 @@ describe("the way of an old account to its new keys on the phone", () => {
     expect(await reasonNotReady()).toBeNull();
   });
 
-  it("changes the keys from the saved file later, and recovers the account with it on an empty phone", async () => {
+  it("changes the keys again with the saved file, and brings the account to an empty phone with it", async () => {
     const network = await imported();
     const file = JSON.stringify(await saveBackup(), null, 2);
     await app().sendUpgrade("8.192");
     network.commit();
     await app().getUpgrade();
-
-    /** Four steps of Settings, Hybrid account keys. */
-    const newKeys = async (operation: "rotate" | "recover", sender?: string) => {
-      const phone = app();
-      await expect(phone.accountSecurity({ action: "begin", operation, sender, file, password: "not the password" })).rejects.toThrow("That password is not right.");
-      expect(await phone.accountSecurity({ action: "begin", operation, sender, file, password: FILE_PASSWORD })).toEqual({ sender: ADDRESS, ready: false });
-      const master = await phone.accountSecurity({ action: "export", password: FILE_PASSWORD }) as string;
-      await phone.accountSecurity({ action: "verify", password: FILE_PASSWORD, file: master });
-      await phone.accountSecurity({ action: "submit" });
-    };
     const upgraded = structuredClone(network.records);
-    await newKeys("rotate");
+
+    expect(await app().getKeyChange()).toMatchObject({ state: "from_file", again: { cost: "8.192", keys: "none" } });
+    const next = await app().saveKeyChangeBackup(FILE_PASSWORD);
+    expect(await app().confirmKeyChange(next, FILE_PASSWORD)).toMatchObject({ again: { keys: "saved" } });
+    const old = { file, password: FILE_PASSWORD };
+    await expect(app().sendKeyChange("8.192", { file, password: "not the password" })).rejects.toThrow("That password is not right.");
+    // The file that was just made holds the keys that nobody knows yet.
+    await expect(app().sendKeyChange("8.192", { file: next, password: FILE_PASSWORD })).rejects.toThrow();
+    expect(await app().sendKeyChange("8.192", old)).toMatchObject({ state: "sent" });
+    network.receipts.set(prepareTransaction(network.sent.at(-1)!).txHash, { success: false, message: "out of chi" });
+    expect(await app().getKeyChange()).toMatchObject({ state: "from_file", again: { keys: "saved" }, error: expect.stringContaining("out of chi") });
+    await app().sendKeyChange("8.192", old);
     expect(network.sent.at(-1)!.payload).toMatchObject({ sender: ADDRESS, function: "rotate" });
     network.commit();
-    expect(await app().accountSecurity({ action: "status" })).toMatchObject({ status: "active" });
-    await expect(app().accountSecurity({ action: "begin", operation: "rotate", file, password: FILE_PASSWORD })).rejects.toThrow(/not the current keys/);
+    expect(await app().getKeyChange()).toMatchObject({ state: "from_file", again: { keys: "none" } });
+    await pay();
 
     const empty = new Network();
-    empty.records = new Map(upgraded);
+    empty.records = network.records;
     await app().createWallet({ password: PASSWORD });
     await app().meetNetwork();
-    await expect(app().accountSecurity({ action: "begin", operation: "rotate", file, password: FILE_PASSWORD })).rejects.toThrow("backup belongs to another account");
-    await newKeys("recover");
-    expect(empty.sent.at(-1)!.payload).toMatchObject({ sender: ADDRESS, function: "recover" });
-    empty.commit();
-    await app().accountSecurity({ action: "activate", sender: ADDRESS });
-    expect((await pay()).metadata.tx_format).toBe("xian_account_v2");
+    await expect(app().openAccountFile(file, FILE_PASSWORD)).rejects.toThrow(/not the current keys/);
+    expect(await app().openAccountFile(next, FILE_PASSWORD)).toEqual({ publicKey: ADDRESS });
     expect(mockDevice.state!.publicKey).toBe(ADDRESS);
-
-    empty.records = upgraded;
-    await app().accountSecurity({ action: "restore", file, password: FILE_PASSWORD });
     expect((await pay()).metadata.tx_format).toBe("xian_account_v2");
+
+    // The backup of a whole wallet has the keys too. Opened twice, the account stays one.
+    empty.records = upgraded;
+    for (let i = 0; i < 2; i++) expect(await app().openAccountFile(file, FILE_PASSWORD)).toEqual({ publicKey: ADDRESS });
+    expect(mockDevice.state!.accounts!.map(({ name }) => name)).toEqual(["Account 1", "Recovered account"]);
+    await pay();
   }, 60_000);
 });
 
@@ -290,7 +285,7 @@ describe("a new account on the phone", () => {
     await app().meetNetwork();
     expect(shown()).toEqual({ publicKey: NEW(0, mnemonic), missing: null, list: [["Account 1", NEW(0, mnemonic)]] });
     expect(await app().getUpgrade()).toMatchObject({ state: "done" });
-    expect(await app().accountSecurity({ action: "receive" })).toBe(NEW(0, mnemonic));
+    expect(await app().receiveAddress()).toBe(NEW(0, mnemonic));
     const opening = await pay();
     expect(opening).toMatchObject({ payload: { sender: NEW(0, mnemonic), function: "transfer" }, metadata: { auth: { scheme: "xian_account_opening_v1" } } });
 
@@ -316,7 +311,7 @@ describe("a new account on the phone", () => {
     network.policy = null;
     expect(await app().meetNetwork()).toEqual({ changed: false, contradiction: true });
     expect(shown().publicKey).toBe(NEW(0));
-    expect(await app().accountSecurity({ action: "receive" })).toBe(NEW(0));
+    expect(await app().receiveAddress()).toBe(NEW(0));
     expect(await reasonNotReady()).toBe(ACCOUNT_TEXT.contradiction);
     await expect(pay()).rejects.toThrow(ACCOUNT_TEXT.contradiction);
     network.policy = { version: 2, transition_chi: 4096, enrollment_open: false };
@@ -448,7 +443,7 @@ describe("other keys for an account of the twelve words on the phone", () => {
     expect(network.sent[1]).toEqual(network.sent[0]);
     expect(network.sent[0]!.payload).toMatchObject({ sender: ME, function: "rotate" });
     network.commit();
-    expect(await app().getKeyChange()).toEqual({ publicKey: ME, state: "changed" });
+    expect(await app().getKeyChange()).toEqual({ publicKey: ME, state: "changed", again: expect.objectContaining({ cost: "8.192", keys: "none" }) });
     const wallet = app();
     await wallet.lock();
     await wallet.unlock(PASSWORD);

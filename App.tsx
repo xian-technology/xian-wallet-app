@@ -17,6 +17,7 @@ import { Icon, type IconName } from "./src/components/Icon";
 import { NetworkBadge } from "./src/components/NetworkBadge";
 import { Working } from "./src/components/Screen";
 import { Toast } from "./src/components/Toast";
+import { GuideScreen } from "./src/screens/GuideScreen";
 import { SetupScreen } from "./src/screens/SetupScreen";
 import { UpdateScreen } from "./src/screens/UpdateScreen";
 import { LockScreen } from "./src/screens/LockScreen";
@@ -42,7 +43,7 @@ import { StakingScreen } from "./src/screens/staking/StakingScreen";
 import { needsReadyAccount } from "./src/components/NeedsReadyAccount";
 import { ProtectScreen } from "./src/screens/ProtectScreen";
 import { ChangeKeysScreen } from "./src/screens/settings/ChangeKeysScreen";
-import { HybridKeysScreen } from "./src/screens/settings/HybridKeysScreen";
+import { OpenAccountScreen } from "./src/screens/settings/OpenAccountScreen";
 import { NetworkFormScreen, NetworksScreen } from "./src/screens/settings/NetworksScreen";
 import { RemoveWalletScreen } from "./src/screens/settings/RemoveWalletScreen";
 import { PrivateKeyScreen, RecoveryPhraseScreen } from "./src/screens/settings/SecretScreens";
@@ -115,7 +116,7 @@ function AppRequestsOverlay() {
 }
 
 function AppNavigator() {
-  const { state } = useWallet();
+  const { state, prefs } = useWallet();
   const colors = useColors();
 
   if (state.loading) {
@@ -147,6 +148,8 @@ function AppNavigator() {
         headerTitleStyle: { fontFamily: fonts.semiBold, fontSize: 17 }
       }}
     >
+      {/* The first page is the one that opens. */}
+      {prefs.afterSetup && <Stack.Screen name="Guide" component={GuideScreen} options={{ headerShown: false }} />}
       <Stack.Screen name="Main" component={HomeTabs} options={{ title: "Wallet", headerShown: false }} />
       <Stack.Screen name="PrivatePayments" component={PrivatePaymentsScreen} options={{ title: "Private XIAN" }} />
       <Stack.Screen name="Send" component={SendPage} />
@@ -164,7 +167,7 @@ function AppNavigator() {
       <Stack.Screen name="PrivateKey" component={PrivateKeyScreen} options={{ title: "Private key" }} />
       <Stack.Screen name="Backup" component={BackupScreen} options={{ title: "Encrypted backup" }} />
       <Stack.Screen name="ChangeKeys" component={ChangeKeysScreen} options={{ title: "Change keys" }} />
-      <Stack.Screen name="HybridKeys" component={HybridKeysScreen} options={{ title: "Hybrid account keys" }} />
+      <Stack.Screen name="OpenAccount" component={OpenAccountScreen} options={{ title: "Open an account" }} />
       <Stack.Screen name="Networks" component={NetworksScreen} />
       <Stack.Screen
         name="NetworkForm"

@@ -316,8 +316,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    loadPreferences().then(setPrefs);
-    refresh();
+    // First: they say with which page the wallet opens.
+    void loadPreferences().then(setPrefs, () => undefined).then(refresh);
   }, [refresh]);
 
   useEffect(() => {
