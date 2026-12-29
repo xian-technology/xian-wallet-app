@@ -31,8 +31,9 @@ const mockStakeToFetch = jest.fn(async (): Promise<string | null> => null);
 jest.mock("@xian-tech/client", () => ({ ...jest.requireActual("@xian-tech/client"), stakeToFetch: () => mockStakeToFetch() }));
 jest.mock("../network-client", () => ({ rpcClientForState: ({ rpcUrl }: { rpcUrl: string }) => mockNodes[rpcUrl] }));
 
+const mockLoadPreferences = jest.fn(async (): Promise<object> => ({}));
 const mockSavePreferences = jest.fn(async (_: object) => undefined);
-jest.mock("../preferences", () => ({ DEFAULT_PREFERENCES: {}, loadPreferences: async () => ({}), savePreferences: (prefs: object) => mockSavePreferences(prefs) }));
+jest.mock("../preferences", () => ({ DEFAULT_PREFERENCES: {}, loadPreferences: () => mockLoadPreferences(), savePreferences: (prefs: object) => mockSavePreferences(prefs) }));
 
 let mockWallet: unknown = null;
 let mockSession: { expiresAt: number } | null;
@@ -69,6 +70,25 @@ it("locks five minutes after the last touch, not after unlocking", async () => {
   expect(seen.length).toBe(before);
   await wait(1);
   expect(screen.getByText("locked")).toBeTruthy();
+});
+
+it("opens only once it knows whether steps of the setup are left", async () => {
+  let answer = (_: object) => {};
+  mockLoadPreferences.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+  await render(<WalletProvider><Page /></WalletProvider>);
+  await wait(1_000);
+  // Home would open first, and the pages do not change places afterwards.
+  expect(wallet.state.loading).toBe(true);
+  await act(async () => answer({ afterSetup: "created" }));
+  await wait(0);
+  expect(wallet).toMatchObject({ state: { loading: false, unlocked: true }, prefs: { afterSetup: "created" } });
+});
+
+it("opens without its settings when they cannot be read", async () => {
+  mockLoadPreferences.mockRejectedValueOnce(new Error("disk"));
+  const screen = await render(<WalletProvider><Page /></WalletProvider>);
+  await wait(0);
+  expect(screen.getByText("open")).toBeTruthy();
 });
 
 it("knows data of a newer app from no wallet", async () => {
