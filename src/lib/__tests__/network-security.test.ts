@@ -19,7 +19,7 @@ describe("network security", () => {
 
     expect(isLoopbackHttpUrl(rpcUrl)).toBe(false);
     expect(() => assertRpcTransportAllowed(rpcUrl, false)).toThrow(
-      "HTTP RPC URLs are disabled"
+      "turn on “Allow HTTP data transfers”"
     );
     expect(() => assertRpcTransportAllowed(rpcUrl, true)).not.toThrow();
   });

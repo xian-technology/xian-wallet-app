@@ -70,10 +70,10 @@ it("recommends a new wallet first and then goes through the three steps", async 
 
 it("says why nothing seems to happen while the phone signs", async () => {
   const screen = await show({ ...open, keys: "saved" });
-  expect(said(screen)).not.toContain("up to a minute");
+  expect(said(screen)).not.toContain("a minute or two");
   mockController.sendKeyChange.mockReturnValueOnce(new Promise(() => undefined));
   await fireEvent.press(button(screen, "Change keys for 8.192 XIAN"));
-  await waitFor(() => expect(said(screen)).toContain("This takes up to a minute. Keep the wallet open."));
+  await waitFor(() => expect(said(screen)).toContain("This can take a minute or two. Keep the wallet open."));
 });
 
 it("goes on by itself while the network decides", async () => {

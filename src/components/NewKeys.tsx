@@ -190,7 +190,7 @@ function Steps({ open, way, children }: Props) {
         {open.error && <Banner tone="danger">{open.error}</Banner>}
         {way.needsFile && <ChosenFile title="Choose the file from before" file={old} onChange={setOld} disabled={busy || !saved} />}
         <Button title={`${words.button} for ${open.cost} XIAN`} variant="sign" loading={sending.busy} disabled={busy || !saved || (way.needsFile && !(old.contents && old.password))} onPress={() => void send()} />
-        {sending.busy && <Txt kind="note" tone="muted">This takes up to a minute. Keep the wallet open.</Txt>}
+        {sending.busy && <Txt kind="note" tone="muted">This can take a minute or two. Keep the wallet open.</Txt>}
       </Step>
     </Screen>
   );

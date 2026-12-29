@@ -1,4 +1,5 @@
 import React from "react";
+import { BackHandler } from "react-native";
 import { fireEvent, render, waitFor } from "@testing-library/react-native";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
 import * as Clipboard from "expo-clipboard";
@@ -82,6 +83,19 @@ describe("SetupScreen", () => {
     await fireEvent.press(screen.getByText("Later"));
     await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
     expect(mockUpdatePrefs.mock.calls).toEqual([[{ phraseUnsaved: true, afterSetup: "created", accountFileWaits: false }]]);
+  });
+
+  it("stays at the phrase when Android's back button is pressed", async () => {
+    const listening = new Set<Parameters<typeof BackHandler.addEventListener>[1]>();
+    const listen = jest.spyOn(BackHandler, "addEventListener").mockImplementation((_, press) => {
+      listening.add(press);
+      return { remove: () => void listening.delete(press) };
+    });
+    const screen = await createWallet();
+    // Unanswered, Android closes the app, and the words would be skipped.
+    expect([...listening].map((press) => press({} as never))).toEqual([true]);
+    expect(screen.getByText("Save your recovery phrase")).toBeTruthy();
+    listen.mockRestore();
   });
 
   it("does not ask to save a phrase the user just typed in", async () => {

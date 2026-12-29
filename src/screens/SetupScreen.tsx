@@ -250,9 +250,10 @@ export function SetupScreen() {
   };
 
   useEffect(() => {
-    if (step === "welcome" || phrase) return;
+    if (step === "welcome") return;
     const back = BackHandler.addEventListener("hardwareBackPress", () => {
-      go(previousStep(step));
+      // The words are left only by one of the two buttons below them.
+      if (!phrase) go(previousStep(step));
       return true;
     });
     return () => back.remove();

@@ -40,6 +40,11 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 - Keys are not handed over anymore if the wallet is locked while it prepares the backup file.
 - The question before you remove an account no longer promises that the recovery phrase brings back
   an account that came from a file.
+- Preparing, checking and sending new keys no longer takes minutes for an account with a backup file:
+  the wallet checked the same stored keys again and again.
+- On Android, the back button on the page with your new recovery phrase closed the wallet and
+  skipped the words. Now the page stays until you choose a button.
+- The message about an address with `http://` says what is wrong and where to allow it.
 
 ## 0.7.1 - 2026-12-28
 

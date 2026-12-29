@@ -546,7 +546,7 @@ describe("wallet-controller", () => {
         privateKey: VALID_PRIVATE_KEY,
         rpcUrl: "http://192.168.1.10:26657"
       })
-    ).rejects.toThrow("HTTP RPC URLs are disabled");
+    ).rejects.toThrow("turn on “Allow HTTP data transfers”");
 
     await controller.createWallet({
       password: "secret123",
