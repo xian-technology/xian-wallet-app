@@ -43,7 +43,7 @@ flowchart LR
 | Pay and receive privately | `PrivatePayments` | native XIAN with one-time invoices; see [Private XIAN](#private-xian) |
 | Names and pictures | `names/` screens | register, renew and show XSC-006 names |
 | Staking | `staking/` screens | stake with a validator, collect rewards, take out |
-| Connect websites | `Apps` | pair by QR code or `wc:` URI, approve exactly the scopes shown, disconnect sessions |
+| Find and connect apps | `Apps` | open the apps for Xian on this network, pair by QR code or `wc:` URI, approve exactly the scopes shown, disconnect sessions |
 | Call any contract | `AdvancedTx` | loads the methods, checks the arguments, estimates chi |
 | Networks | **Settings → Networks** | RPC and dashboard presets |
 | Encrypted backup | **Settings → Encrypted backup** | share or save a file; import a file or pasted JSON |

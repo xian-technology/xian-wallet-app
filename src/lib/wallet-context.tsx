@@ -6,7 +6,7 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { missingAddressText, privateKeyAccount, shownAccounts, uncheckedAddressText, type NamedAccount, type ShownWalletAccount } from "@xian-tech/client";
+import { activeChain, missingAddressText, privateKeyAccount, shownAccounts, uncheckedAddressText, type NamedAccount, type ShownWalletAccount } from "@xian-tech/client";
 
 import { View } from "react-native";
 
@@ -76,6 +76,8 @@ export interface WalletState {
   dashboardUrl?: string;
   activeNetworkId?: string;
   activeNetworkName?: string;
+  /** The chain of the active network as far as the wallet ever learned it, also while the node is away. */
+  knownChainId?: string;
   networkPresets: StoredWalletState["networkPresets"];
   watchedAssets: StoredWalletState["watchedAssets"];
   assetNetworkStates: NonNullable<StoredWalletState["assetNetworkStates"]>;
@@ -255,6 +257,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       dashboardUrl: walletState?.dashboardUrl,
       activeNetworkId: walletState?.activeNetworkId,
       activeNetworkName: activePreset?.name,
+      knownChainId: walletState ? activeChain(walletState) : undefined,
       networkPresets: walletState?.networkPresets ?? [],
       watchedAssets: walletState?.watchedAssets ?? [],
       assetNetworkStates: walletState?.assetNetworkStates ?? {},

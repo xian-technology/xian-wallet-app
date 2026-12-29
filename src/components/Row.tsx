@@ -64,10 +64,8 @@ export function Row({
       {leads && <Icon name={LEADS[leads]} size={leads === "in" ? 18 : 15} color={colors.muted} />}
     </>
   );
-  if (!onPress) {
-    return <View style={[styles.row, disabled && styles.disabled]}>{content}</View>;
-  }
-  const pressable = (
+  const beside = actions !== undefined && styles.beside;
+  const row = !onPress ? <View style={[styles.row, disabled && styles.disabled, beside]}>{content}</View> : (
     <Pressable
       accessibilityRole={leads === "out" ? "link" : "button"}
       accessibilityState={{ disabled: disabled === true, ...(selected === undefined ? {} : { selected }) }}
@@ -77,13 +75,13 @@ export function Row({
         lightTap();
         onPress();
       }}
-      style={({ pressed }) => [styles.row, pressed && styles.pressed, disabled && styles.disabled, actions !== undefined && styles.beside]}
+      style={({ pressed }) => [styles.row, pressed && styles.pressed, disabled && styles.disabled, beside]}
     >
       {content}
     </Pressable>
   );
-  if (!actions) return pressable;
-  return <View style={styles.withActions}>{pressable}<View style={styles.actions}>{actions}</View></View>;
+  if (!actions) return row;
+  return <View style={styles.withActions}>{row}<View style={styles.actions}>{actions}</View></View>;
 }
 
 interface ToggleRowProps extends Pick<RowProps, "title" | "note" | "icon" | "disabled"> {

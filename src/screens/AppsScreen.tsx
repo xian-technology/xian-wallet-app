@@ -1,280 +1,115 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { View } from "react-native";
-import * as Clipboard from "expo-clipboard";
-import {
-  CameraView,
-  useCameraPermissions,
-  type BarcodeScanningResult,
-} from "expo-camera";
+import { Linking } from "react-native";
+import { APPS_TEXT, SHOWN_CONNECTED_APPS, appsOverview, type ListedApp } from "@xian-tech/client";
 
 import { ConfirmDialog } from "../components/AppDialog";
+import { AppIcon } from "../components/AppIcon";
+import { AppSheet, type SessionApp } from "../components/AppSheet";
 import { Banner, Empty } from "../components/Banner";
-import { Button, IconButton } from "../components/Button";
-import { CODE_INPUT, Input } from "../components/Input";
-import { Logo } from "../components/Logo";
-import { Enter } from "../components/motion";
+import { Button, IconButton, TextButton } from "../components/Button";
 import { Group, Row } from "../components/Row";
+import { ScanSheet } from "../components/ScanSheet";
 import { Screen } from "../components/Screen";
-import { Sheet } from "../components/Sheet";
-import { Txt } from "../components/Txt";
-import { RADIUS, themed } from "../theme";
 import { dayName, timeOfDay } from "../lib/activity-view";
-import { useWallet } from "../lib/wallet-context";
-import { removeTrustedDappPolicy } from "../lib/storage";
-import {
-  disconnectWalletConnectSession,
-  extractWalletConnectUri,
-  pairWalletConnectUri,
-  type WalletConnectSessionSummary,
-} from "../lib/walletconnect";
+import { useTask } from "../lib/use-task";
 import { useWalletConnect } from "../lib/use-walletconnect";
+import { useWallet } from "../lib/wallet-context";
+import { disconnectWalletConnectSession } from "../lib/walletconnect";
+import { sessionConnections } from "../lib/walletconnect-apps";
+import type { HomeTabScreenProps } from "../navigation/types";
 
-function formatTimestamp(value: number): string {
-  return new Date(value).toLocaleString();
+/** Where the app is. Several connections of one site are told apart by their time. */
+function connectedNote(app: SessionApp, all: SessionApp[]): string | undefined {
+  const { connectedAt } = app.connection;
+  const several = all.filter(({ host }) => host === app.host).length > 1;
+  if (several && connectedAt !== undefined) return `${app.host} · ${dayName(connectedAt)}, ${timeOfDay(connectedAt)}`;
+  return app.host === app.name ? undefined : app.host;
 }
 
-function sessionNote({ url, topic, connectedAt }: WalletConnectSessionSummary): string {
-  const site = url ?? shortTopic(topic);
-  return connectedAt === undefined ? site : `${site}\nConnected: ${dayName(connectedAt)}, ${timeOfDay(connectedAt)}`;
-}
-
-function shortTopic(topic: string): string {
-  return topic.length > 14 ? `${topic.slice(0, 8)}…${topic.slice(-4)}` : topic;
-}
-
-function policySessionName(
-  origin: string,
-  sessions: WalletConnectSessionSummary[]
-): string {
-  if (!origin.startsWith("wc:")) {
-    return origin;
-  }
-  const topic = origin.slice(3);
-  return sessions.find((session) => session.topic === topic)?.name ?? shortTopic(topic);
-}
-
-function sessionInitial(session: WalletConnectSessionSummary): string {
-  return (session.name.trim().charAt(0) || "?").toUpperCase();
-}
-
-function ConnectedAppIcon({ session }: { session: WalletConnectSessionSummary }) {
-  const styles = useStyles();
-  return (
-    <View style={styles.iconFrame}>
-      <Logo uri={session.icon} size={38} fallback={<View style={styles.iconLetter}><Txt kind="title">{sessionInitial(session)}</Txt></View>} />
-    </View>
-  );
-}
-
-/** The way in for a phone that cannot scan the code: closed until asked for. */
-function UriEntry({ busy, onPair }: { busy: boolean; onPair: (uri: string) => Promise<boolean> }) {
-  const styles = useStyles();
-  const [uri, setUri] = useState<string | null>(null);
-  const close = () => setUri(null);
-  if (uri === null) {
-    return <Button title="Paste WalletConnect URI" variant="ghost" onPress={() => setUri("")} />;
-  }
-  const pair = async () => { if (await onPair(uri)) close(); };
-  return (
-    <Enter style={styles.connect}>
-      <Input
-        {...CODE_INPUT}
-        mono
-        label="WalletConnect URI"
-        value={uri}
-        onChangeText={setUri}
-        placeholder="wc:..."
-        end={<Button title="Paste" variant="secondary" small onPress={() => void Clipboard.getStringAsync().then(setUri)} />}
-      />
-      <View style={styles.answers}>
-        <Button title="Cancel" variant="secondary" style={styles.answer} onPress={close} disabled={busy} />
-        <Button title="Pair" style={styles.answer} onPress={() => void pair()} loading={busy} disabled={!uri.trim()} />
-      </View>
-    </Enter>
-  );
-}
-
-export function AppsScreen() {
-  const styles = useStyles();
+export function AppsScreen({ navigation }: HomeTabScreenProps<"Apps">) {
   const { state, refresh, showToast } = useWallet();
-  const [wcState, syncWalletConnectState] = useWalletConnect();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [scannerVisible, setScannerVisible] = useState(false);
-  const [scanned, setScanned] = useState(false);
-  const [disconnecting, setDisconnecting] = useState<WalletConnectSessionSummary | null>(null);
-  const [cameraPermission, requestCameraPermission] = useCameraPermissions();
-
-  const policies = useMemo(
-    () =>
-      [...state.trustedDappPolicies].sort((left, right) =>
-        policySessionName(left.origin, wcState.sessions).localeCompare(
-          policySessionName(right.origin, wcState.sessions)
-        )
-      ),
-    [state.trustedDappPolicies, wcState.sessions]
+  const [{ configured, sessions }, syncSessions] = useWalletConnect();
+  const { busy, run } = useTask();
+  const [scanning, setScanning] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const [managed, setManaged] = useState<string | null>(null);
+  const [endingAll, setEndingAll] = useState(false);
+  const { connected, apps, developers, empty } = useMemo(
+    () => appsOverview({ chainId: state.knownChainId, connections: sessionConnections(sessions) }),
+    [state.knownChainId, sessions]
   );
 
-  async function pairValue(value: string): Promise<boolean> {
-    const pairingUri = extractWalletConnectUri(value);
-    if (!pairingUri) {
-      showToast("No WalletConnect URI found.", "warning");
-      return false;
-    }
+  useEffect(() => navigation.setOptions({
+    headerRight: configured ? () => <Button title="Scan code" icon="maximize" variant="secondary" small onPress={() => setScanning(true)} /> : undefined,
+    headerRightContainerStyle: { paddingRight: 16 }
+  }), [navigation, configured]);
 
-    setBusy("pair");
-    try {
-      await pairWalletConnectUri(pairingUri);
-      syncWalletConnectState();
-      showToast("Pairing started.", "success");
-      return true;
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : String(error), "danger");
-      return false;
-    } finally {
-      setBusy(null);
-    }
-  }
+  const open = (url: string) => void run(() => Linking.openURL(url));
+  const disconnect = async ({ connection, name }: SessionApp) => {
+    await disconnectWalletConnectSession(connection.id);
+    await refresh();
+    syncSessions();
+    setManaged(null);
+    showToast(APPS_TEXT.disconnected(name), "success");
+  };
+  const disconnectAll = async () => {
+    const ended = await Promise.allSettled(connected.map(({ connection }) => disconnectWalletConnectSession(connection.id)));
+    await refresh();
+    syncSessions();
+    const failed = ended.find((result) => result.status === "rejected");
+    if (failed) throw failed.reason;
+  };
 
-  async function openScanner(): Promise<void> {
-    const permission = cameraPermission?.granted
-      ? cameraPermission
-      : await requestCameraPermission();
-    if (!permission.granted) {
-      showToast("Camera access is needed to scan WalletConnect QR codes.", "warning");
-      return;
-    }
-    setScanned(false);
-    setScannerVisible(true);
-  }
-
-  async function handleBarcodeScanned(result: BarcodeScanningResult): Promise<void> {
-    if (scanned) {
-      return;
-    }
-    setScanned(true);
-    const paired = await pairValue(result.data);
-    if (paired) {
-      setScannerVisible(false);
-    } else {
-      setScanned(false);
-    }
-  }
-
-  async function disconnect(session: WalletConnectSessionSummary): Promise<void> {
-    setBusy(`disconnect-${session.topic}`);
-    try {
-      await disconnectWalletConnectSession(session.topic);
-      await refresh();
-      syncWalletConnectState();
-      setDisconnecting(null);
-      showToast("App disconnected.", "success");
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : String(error), "danger");
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function revokePolicy(policyId: string): Promise<void> {
-    setBusy(`policy-${policyId}`);
-    try {
-      await removeTrustedDappPolicy(policyId);
-      await refresh();
-      showToast("Auto-approval rule revoked.", "success");
-    } finally {
-      setBusy(null);
-    }
-  }
-
+  const connectedRow = (app: SessionApp) => (
+    <Row
+      key={app.connection.id}
+      title={app.name}
+      note={connectedNote(app, connected)}
+      noteLines={2}
+      lead={<AppIcon {...app} />}
+      onPress={app.url === undefined ? undefined : () => open(app.url!)}
+      actions={<IconButton icon="more-horizontal" label={APPS_TEXT.manage(app.name)} onPress={() => setManaged(app.connection.id)} />}
+    />
+  );
+  const listedRow = (app: ListedApp) => (
+    <Row key={app.id} title={app.name} note={app.about} noteLines={2} lead={<AppIcon icon={app.icon} letter="" host={app.url} />} leads="out" onPress={() => open(app.url)} />
+  );
   return (
     <Screen>
-      {!wcState.configured && (
-        <Banner tone="warning">This build cannot connect to apps: it was made without a WalletConnect project ID.</Banner>
-      )}
+      {!configured && <Banner tone="warning">This build cannot connect to apps: it was made without a WalletConnect project ID.</Banner>}
 
-      {wcState.sessions.length === 0 ? (
-        <Empty icon="grid" title="No connected apps">
-          {wcState.configured ? "Open WalletConnect in an app and scan the code it shows." : "Apps you connect show up here."}
-        </Empty>
-      ) : (
-        <Group title="Connected">
-          {wcState.sessions.map((session) => (
-            <Row
-              key={session.topic}
-              title={session.name}
-              note={sessionNote(session)}
-              noteLines={2}
-              lead={<ConnectedAppIcon session={session} />}
-              end={<IconButton icon="log-out" label={`Disconnect ${session.name}`} onPress={() => setDisconnecting(session)} />}
-            />
-          ))}
-        </Group>
-      )}
-
-      {wcState.configured && (
-        <View style={styles.connect}>
-          <Button title="Scan QR" icon="maximize" onPress={() => void openScanner()} />
-          <UriEntry busy={busy === "pair"} onPair={pairValue} />
-        </View>
-      )}
-
-      <Group title={policies.length > 0 ? "Approved without asking" : undefined}>
-        {policies.map((policy) => (
-          <Row
-            key={policy.id}
-            title={policy.contract && policy.function ? `${policy.contract}.${policy.function}` : policy.label ?? "Rule for an app"}
-            note={[
-              `${policySessionName(policy.origin, wcState.sessions)} on ${policy.chainId}`,
-              policy.argumentScope === "any" ? "Any arguments" : "These exact arguments",
-              policy.expiresAt ? `Until ${formatTimestamp(policy.expiresAt)}` : "No expiry",
-              policy.lastUsedAt && `Last used ${formatTimestamp(policy.lastUsedAt)}`
-            ].filter(Boolean).join("\n")}
-            noteLines={5}
-            end={
-              <Button
-                title="Revoke"
-                variant="secondary"
-                small
-                onPress={() => void revokePolicy(policy.id)}
-                loading={busy === `policy-${policy.id}`}
-              />
-            }
-          />
-        ))}
-      </Group>
-
-      <Sheet visible={scannerVisible} title="Scan the code" message="Point the camera at the WalletConnect code of the app." onClose={() => setScannerVisible(false)}>
-        {cameraPermission?.granted ? (
-          <CameraView
-            style={styles.camera}
-            facing="back"
-            barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-            onBarcodeScanned={scanned ? undefined : (result) => void handleBarcodeScanned(result)}
-          />
-        ) : (
-          <Banner tone="warning">The wallet may not use the camera.</Banner>
+      <Group
+        title={APPS_TEXT.connected}
+        end={connected.length > SHOWN_CONNECTED_APPS && (
+          <TextButton title={showAll ? APPS_TEXT.showFewer : APPS_TEXT.showAll(connected.length)} onPress={() => setShowAll(!showAll)} />
         )}
-      </Sheet>
+      >
+        {(showAll ? connected : connected.slice(0, SHOWN_CONNECTED_APPS)).map(connectedRow)}
+      </Group>
+      <Group title={APPS_TEXT.apps}>{apps.map(listedRow)}</Group>
+      <Group title={APPS_TEXT.developers}>{developers.map(listedRow)}</Group>
+      {empty && <Empty icon="grid" title={empty.title}>{empty.note}</Empty>}
+      {connected.length > 1 && <Button title={APPS_TEXT.disconnectAll} variant="ghost" onPress={() => setEndingAll(true)} />}
 
-      <ConfirmDialog
-        visible={disconnecting !== null}
-        title={`Disconnect ${disconnecting?.name ?? "app"}?`}
-        message="It can no longer see your address or ask you to sign. You can connect it again."
-        confirmTitle="Disconnect"
-        loading={busy === `disconnect-${disconnecting?.topic}`}
-        onCancel={() => setDisconnecting(null)}
-        onConfirm={() => { if (disconnecting) void disconnect(disconnecting); }}
+      <AppSheet app={connected.find(({ connection }) => connection.id === managed)} onClose={() => setManaged(null)} onDisconnect={disconnect} />
+      <ScanSheet
+        visible={scanning}
+        onClose={() => setScanning(false)}
+        onPaired={() => {
+          setScanning(false);
+          syncSessions();
+          showToast("Pairing started.", "success");
+        }}
       />
-
+      <ConfirmDialog
+        visible={endingAll}
+        title={APPS_TEXT.disconnectAllTitle}
+        message={APPS_TEXT.disconnectAllNote}
+        confirmTitle={APPS_TEXT.disconnectAll}
+        loading={busy}
+        onCancel={() => setEndingAll(false)}
+        onConfirm={() => void run(disconnectAll, APPS_TEXT.disconnectedAll).then(() => setEndingAll(false))}
+      />
     </Screen>
   );
 }
-
-const useStyles = themed((colors) => ({
-  connect: { gap: 10 },
-  answers: { flexDirection: "row", gap: 10 },
-  answer: { flex: 1 },
-  iconFrame: { width: 38, height: 38, borderRadius: 11, overflow: "hidden", backgroundColor: colors.sunken },
-  iconLetter: { flex: 1, alignItems: "center", justifyContent: "center" },
-  camera: { height: 320, borderRadius: RADIUS, overflow: "hidden" }
-}));

@@ -1,9 +1,24 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 import { Button, type ButtonProps } from "./Button";
 import { Sheet } from "./Sheet";
 
-type DialogAction = Pick<ButtonProps, "title" | "onPress" | "variant" | "loading" | "disabled">;
+type DialogAction = Pick<ButtonProps, "title" | "onPress" | "variant" | "loading" | "disabled"> & {
+  /** The question this answers. The answer waits a moment from when the question can be seen, or it could come up right under a tap. */
+  askedFor?: number;
+};
+
+const ANSWER_DELAY_MS = 500;
+
+/** Counts from when it is on the screen: a sheet that waits for its turn has no buttons yet. */
+function Action({ askedFor, disabled, ...button }: DialogAction & Pick<ButtonProps, "style">) {
+  const [ready, setReady] = useState<number>();
+  useEffect(() => {
+    const timer = setTimeout(() => setReady(askedFor), ANSWER_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [askedFor]);
+  return <Button {...button} disabled={disabled || ready !== askedFor} />;
+}
 
 export interface AppDialogProps {
   visible: boolean;
@@ -26,7 +41,7 @@ export function AppDialog({ visible, title, message, children, actions, onReques
       footer={
         <View style={{ flexDirection: inRow ? "row" : "column", gap: 10, marginTop: 4 }}>
           {actions.map((action) => (
-            <Button key={action.title} {...action} style={inRow && { flex: 1 }} />
+            <Action key={action.title} {...action} style={inRow && { flex: 1 }} />
           ))}
         </View>
       }

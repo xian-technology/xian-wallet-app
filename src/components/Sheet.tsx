@@ -1,5 +1,6 @@
 import React from "react";
 import { KeyboardAvoidingView, Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
+import { useSheetTurn } from "../lib/sheet-turn";
 import { themed } from "../theme";
 import { IconButton } from "./Button";
 import { Enter } from "./motion";
@@ -9,6 +10,10 @@ import { Txt } from "./Txt";
 interface SheetProps {
   visible: boolean;
   title: string;
+  /** Stands under the title, in full: the end of an address tells whose site it is. */
+  note?: string;
+  /** A picture before the title. */
+  lead?: React.ReactNode;
   message?: string;
   children?: React.ReactNode;
   footer?: React.ReactNode;
@@ -17,17 +22,22 @@ interface SheetProps {
 }
 
 /** Comes up from below for a choice or a question about the page behind it. */
-export function Sheet({ visible, title, message, children, footer, onClose }: SheetProps) {
+export function Sheet({ visible, title, note, lead, message, children, footer, onClose }: SheetProps) {
   const styles = useStyles();
   const { bottom } = useInsets();
+  const { shown, onDismiss } = useSheetTurn(visible);
   return (
-    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
+    <Modal visible={shown} onDismiss={onDismiss} transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
       <KeyboardAvoidingView style={styles.frame} behavior="padding">
         <Pressable style={StyleSheet.absoluteFill} accessible={false} importantForAccessibility="no" onPress={onClose} />
         <Enter style={styles.lift}>
           <View accessibilityViewIsModal style={[styles.sheet, { paddingBottom: Math.max(bottom, 18) }]}>
             <View style={styles.head}>
-              <Txt kind="heading" style={styles.title}>{title}</Txt>
+              {lead}
+              <View style={styles.title}>
+                <Txt kind="heading" numberOfLines={3}>{title}</Txt>
+                {note ? <Txt kind="note" tone="muted">{note}</Txt> : null}
+              </View>
               {!footer && onClose && <IconButton icon="x" label="Close" onPress={onClose} />}
             </View>
             {message ? <Txt tone="muted">{message}</Txt> : null}

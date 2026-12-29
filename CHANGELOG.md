@@ -6,6 +6,24 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ## Unreleased
 
+### Added
+
+- **Apps shows what you can use, not only what is connected.** The page lists the apps for Xian
+  on the network in use, like SnakX and Xian DAO, and opens them with one tap. An app appears
+  there as soon as it has an address on that network.
+
+### Changed
+
+- Connected apps are at the top of the same page. **⋯** shows what an app may do, what it runs
+  without asking, up to which fee and for which account, and ends the connection or a single rule.
+- **Scan code** is at the top of Apps. You paste a WalletConnect URI there too.
+
+### Fixed
+
+- On an iPhone, a request from a site never appeared if another sheet was open at that moment.
+  Now it takes the place of that sheet, which comes back after your answer.
+- The wallet no longer says that it may not use the camera while the phone still asks you.
+
 ## 0.7.1 - 2026-12-28
 
 ### Changed

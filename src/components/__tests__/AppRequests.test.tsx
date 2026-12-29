@@ -151,6 +151,8 @@ describe("AppRequests", () => {
     // A no leads back to the request, not to a signature.
     await fireEvent.press(screen.getByText("Cancel"));
     expect(screen.queryByText("Enable broad auto-approval?")).toBeNull();
+    // It came up anew, so the yes waits again.
+    await readFor(500);
     await fireEvent.press(screen.getByText("Approve"));
     expect(mockApproveWalletConnectRequest).not.toHaveBeenCalled();
 

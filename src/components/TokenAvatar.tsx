@@ -24,7 +24,7 @@ const ASSET_INKS = [
   "#3f5a7a", "#5d4a78", "#7a4a5e", "#8a5638", "#6f6330", "#4c6b3f", "#2f6b62", "#35627d", "#54546a", "#6b5a4c"
 ];
 
-function assetColor(contract: string): string {
+export function assetColor(contract: string): string {
   let hash = 0;
   for (let i = 0; i < contract.length; i++) {
     hash = contract.charCodeAt(i) + ((hash << 5) - hash);

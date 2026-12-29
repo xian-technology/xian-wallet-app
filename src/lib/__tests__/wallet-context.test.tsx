@@ -110,7 +110,7 @@ it("follows a new auto-lock time at once, also a shorter one and none", async ()
 
 describe("what belongs to one network and account", () => {
   const on = (rpcUrl: string, publicKey = "alice") => ({
-    publicKey, rpcUrl, activeNetworkId: rpcUrl, networkPresets: [{ id: rpcUrl, name: rpcUrl }],
+    publicKey, rpcUrl, activeNetworkId: rpcUrl, networkPresets: [{ id: rpcUrl, name: rpcUrl, rpcUrl }],
     watchedAssets: [{ contract: "currency" }], assetNetworkStates: {}
   });
   /** A node whose balance answers wait for the returned function. */
@@ -140,6 +140,13 @@ describe("what belongs to one network and account", () => {
     await act(async () => { await wallet.refreshBalances(); });
     expect(mockNodes.a!.getMultipleBalanceResults).not.toHaveBeenCalled();
     expect(wallet.state).toMatchObject({ publicKey: undefined, missingAddress: ACCOUNT_TEXT.waiting, accounts: [{ index: 0, name: "Account 1" }], balancesLoading: false });
+  });
+
+  it("knows the chain of the network from its last answer", async () => {
+    mockWallet = { ...on("a", "alice"), lastChains: { a: { rpcUrl: "a", chainId: "chain-a" } } };
+    await render(<WalletProvider><Page /></WalletProvider>);
+    await wait(0);
+    expect(wallet.state.knownChainId).toBe("chain-a");
   });
 
   it("asks for the address every few seconds, also while the network is away", async () => {

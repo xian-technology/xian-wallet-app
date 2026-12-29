@@ -99,3 +99,17 @@ jest.mock("@expo/vector-icons", () => {
       React.createElement("Feather", props, children)
   };
 });
+
+// As on iOS: a sheet says when it has left the screen, here at once.
+jest.mock("react-native/Libraries/Modal/Modal", () => {
+  const { useEffect, useRef } = require("react");
+  return {
+    __esModule: true,
+    default: ({ visible = true, onDismiss, children }: { visible?: boolean; onDismiss?: () => void; children?: unknown }) => {
+      const dismissed = useRef(onDismiss);
+      dismissed.current = onDismiss;
+      useEffect(() => visible ? () => dismissed.current?.() : undefined, [visible]);
+      return visible ? children : null;
+    }
+  };
+});
