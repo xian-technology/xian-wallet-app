@@ -6,5 +6,5 @@ export type IconName = IconProps["name"];
 
 /** A picture next to words that say the same: a screen reader skips it, or it would read the glyph. */
 export function Icon(props: IconProps) {
-  return <Feather {...props} accessibilityElementsHidden importantForAccessibility="no" />;
+  return <Feather {...props} aria-hidden accessibilityElementsHidden importantForAccessibility="no" />;
 }

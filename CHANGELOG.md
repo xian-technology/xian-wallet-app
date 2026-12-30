@@ -17,6 +17,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- **Screen readers identify the desktop wallet by name.** The window keeps the
+  title Xian Wallet and decorative icons stay out of button and tab names.
 - **The wallet notices when its network is gone.** After the first answer it took a node for
   reachable until the app was closed, so Home never said that the network cannot be reached.
 - **An old private key leads to its new keys right after the import**, as a recovery phrase does.

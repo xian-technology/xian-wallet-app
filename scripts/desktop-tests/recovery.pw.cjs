@@ -2,6 +2,13 @@ const { test, expect, PASSWORD, click, importKey, setPassword, finishSetup } = r
 
 const BACKUP_PASSWORD = "another test password";
 
+test("assistive technology announces the wallet title and readable import options", async ({ desktop, page }) => {
+  await desktop.open();
+  await click(page, "I already have a wallet");
+  await expect(page).toHaveTitle("Xian Wallet");
+  await expect(page.getByRole("button", { name: /Private key/ })).toHaveAccessibleName("Private key 64 characters, one account");
+});
+
 async function unlock(page, password) {
   await page.getByLabel("Password", { exact: true }).fill(password);
   await click(page, "Unlock");

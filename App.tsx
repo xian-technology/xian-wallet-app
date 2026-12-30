@@ -227,7 +227,7 @@ export default function App() {
   return (
     <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <WalletProvider>
-        <NavigationContainer theme={theme}>
+        <NavigationContainer theme={theme} documentTitle={{ enabled: false }}>
           <StatusBar style="auto" />
           <AppNavigator />
           <AppRequestsOverlay />
