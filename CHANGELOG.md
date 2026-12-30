@@ -2,7 +2,7 @@
 
 The headings set the next version, see the
 [changelog rules](https://github.com/xian-technology/xian-meta/blob/main/docs/REPO_CONVENTIONS.md#changelog).
-Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-mobile/releases).
+Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-app/releases).
 
 ## Unreleased
 
@@ -11,7 +11,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 - **Use Xian Wallet on Windows, macOS and Linux.** The desktop app uses the same
   screens as the phone app. To bring your accounts over, save an encrypted backup
   on your phone and open it on the computer with its backup password. The Mac
-  test package from CI supports both Apple Silicon and Intel.
+  test package from CI supports both Apple Silicon and Intel. The shared source
+  now lives in [xian-wallet-app](https://github.com/xian-technology/xian-wallet-app).
 - **A name can be yours forever.** When you get or renew a name, you choose between 1 year and
   forever, where the network offers it. A name forever is paid once and has nothing to renew.
 - **Xian Names is under Apps**, where you find, buy and auction names on `names.xian.technology`.

@@ -1,6 +1,6 @@
 # Backlog
 
-Open follow-up items for `xian-wallet-mobile`:
+Open follow-up items for `xian-wallet-app`:
 
 - decide where shared wallet-core logic should live before unifying mobile and
   browser wallet signing behavior

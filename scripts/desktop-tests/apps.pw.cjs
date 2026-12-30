@@ -11,7 +11,7 @@ test("opens help and explorer in the system browser and keeps the local wallet p
   await click(page, "Help and guides");
   await click(page, "Block explorer");
   await expect.poll(() => desktop.links).toEqual([
-    "https://docs.xian.technology/tools/xian-wallet-mobile",
+    "https://docs.xian.technology/tools/xian-wallet-app",
     "http://127.0.0.1:8080"
   ]);
   expect(new URL(page.url()).origin).toBe(origin);

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Design notes and maintenance guides for people who work on `xian-wallet-mobile`. User documentation is on
+Design notes and maintenance guides for people who work on `xian-wallet-app`. User documentation is on
 [docs.xian.technology](https://docs.xian.technology).
 
 ## Contents

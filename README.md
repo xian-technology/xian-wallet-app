@@ -1,14 +1,14 @@
-# xian-wallet-mobile
+# xian-wallet-app
 
-[![CI](https://github.com/xian-technology/xian-wallet-mobile/actions/workflows/validate.yml/badge.svg)](https://github.com/xian-technology/xian-wallet-mobile/actions/workflows/validate.yml)
+[![CI](https://github.com/xian-technology/xian-wallet-app/actions/workflows/validate.yml/badge.svg)](https://github.com/xian-technology/xian-wallet-app/actions/workflows/validate.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-`xian-wallet-mobile` is the Xian wallet for Android, iOS, Windows, macOS and Linux.
+`xian-wallet-app` is the Xian wallet for Android, iOS, Windows, macOS and Linux.
 The Expo app and the [Tauri 2 desktop app](#desktop) share the same React Native
 screens, wallet controller and Xian SDK. Use them to hold accounts, send, receive
 and swap tokens, and approve requests from websites through WalletConnect.
 
-The [user guide](https://docs.xian.technology/tools/xian-wallet-mobile) explains
+The [user guide](https://docs.xian.technology/tools/xian-wallet-app) explains
 the app screen by screen. The other wallets are
 [`xian-wallet-browser`](https://github.com/xian-technology/xian-wallet-browser) and
 [`xian-wallet-cli`](https://github.com/xian-technology/xian-wallet-cli).
@@ -52,18 +52,18 @@ flowchart LR
 ## Quick Start
 
 To use the wallet on Android, install the APK from the
-[latest release](https://github.com/xian-technology/xian-wallet-mobile/releases).
+[latest release](https://github.com/xian-technology/xian-wallet-app/releases).
 
 For any platform, install Node.js and check out
 [`xian-js`](https://github.com/xian-technology/xian-js) beside this repository.
-Start in `xian-wallet-mobile` and build the SDK first.
+Start in `xian-wallet-app` and build the SDK first.
 
 ```bash
 cd ../xian-js
 npm ci
 npm run build
 
-cd ../xian-wallet-mobile
+cd ../xian-wallet-app
 npm ci
 ```
 
@@ -148,7 +148,7 @@ and both sides can compare its SHA-256 fingerprint. **Settings → Private XIAN*
 the balance, the encrypted backup, funding and withdrawals. The fee payer and the
 time of a transaction are public. Keep the encrypted private wallet file and its
 password in separate places. The
-[private wallet guide](https://docs.xian.technology/tools/xian-wallet-mobile#private-xian)
+[private wallet guide](https://docs.xian.technology/tools/xian-wallet-app#private-xian)
 covers fees, funding and recovery.
 
 ### Accounts

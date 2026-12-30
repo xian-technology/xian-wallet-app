@@ -22,7 +22,7 @@ jobs:
       - name: Check out release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          path: xian-wallet-mobile
+          path: xian-wallet-app
           ref: ${{ github.ref }}
 
       - name: Check the release
@@ -30,7 +30,7 @@ jobs:
         if: github.ref_type == 'tag'
         uses: xian-technology/xian-meta/.github/actions/check-release@62252d917dbbaecee275061d1ec4d4b1f745a5c4 # main
         with:
-          file: xian-wallet-mobile/CHANGELOG.md
+          file: xian-wallet-app/CHANGELOG.md
 
       - name: Check out xian-js
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -53,7 +53,7 @@ jobs:
           cache: npm
           cache-dependency-path: |
             xian-js/package-lock.json
-            xian-wallet-mobile/package-lock.json
+            xian-wallet-app/package-lock.json
 
       - name: Install and build xian-js
         working-directory: xian-js
@@ -61,12 +61,12 @@ jobs:
           npm ci
           npm run build
 
-      - name: Install xian-wallet-mobile
-        working-directory: xian-wallet-mobile
+      - name: Install xian-wallet-app
+        working-directory: xian-wallet-app
         run: npm ci
 
       - name: Verify release version metadata
-        working-directory: xian-wallet-mobile
+        working-directory: xian-wallet-app
         env:
           RELEASE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
@@ -100,27 +100,27 @@ jobs:
           NODE
 
       - name: Audit wallet dependencies
-        working-directory: xian-wallet-mobile
+        working-directory: xian-wallet-app
         run: npm run audit:dependencies
 
-      - name: Typecheck xian-wallet-mobile
-        working-directory: xian-wallet-mobile
+      - name: Typecheck xian-wallet-app
+        working-directory: xian-wallet-app
         run: npm run typecheck
 
-      - name: Test xian-wallet-mobile
-        working-directory: xian-wallet-mobile
+      - name: Test xian-wallet-app
+        working-directory: xian-wallet-app
         run: npm test
 
       - name: Export Android bundle
-        working-directory: xian-wallet-mobile
+        working-directory: xian-wallet-app
         run: npx --no-install expo export --platform android --output-dir dist-release
 
       - name: Pack release artifacts
-        working-directory: xian-wallet-mobile
+        working-directory: xian-wallet-app
         run: |
           version="$(node -p 'require("./package.json").version')"
           mkdir -p release-dist
-          tar -czf "release-dist/xian-wallet-mobile-${version}-android-export.tar.gz" \
+          tar -czf "release-dist/xian-wallet-app-${version}-android-export.tar.gz" \
             -C dist-release .
           cp app.json package.json package-lock.json release-dist/
 
@@ -128,7 +128,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-dist
-          path: xian-wallet-mobile/release-dist/*
+          path: xian-wallet-app/release-dist/*
           if-no-files-found: error
           retention-days: 14
 
@@ -142,7 +142,7 @@ jobs:
       - name: Check out release tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          path: xian-wallet-mobile
+          path: xian-wallet-app
           ref: ${{ github.ref }}
 
       - name: Check out xian-js
@@ -165,7 +165,7 @@ jobs:
           cache: npm
           cache-dependency-path: |
             xian-js/package-lock.json
-            xian-wallet-mobile/package-lock.json
+            xian-wallet-app/package-lock.json
 
       - name: Install and build xian-js
         working-directory: xian-js
@@ -173,12 +173,12 @@ jobs:
           npm ci
           npm run build
 
-      - name: Install xian-wallet-mobile
-        working-directory: xian-wallet-mobile
+      - name: Install xian-wallet-app
+        working-directory: xian-wallet-app
         run: npm ci
 
       - name: Build unsigned APK
-        working-directory: xian-wallet-mobile/android
+        working-directory: xian-wallet-app/android
         env:
           NODE_ENV: production
         run: ./gradlew :app:assembleRelease --no-daemon --console=plain
@@ -187,7 +187,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: unsigned-apk
-          path: xian-wallet-mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          path: xian-wallet-app/android/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 1
 
@@ -213,13 +213,13 @@ jobs:
           XIAN_ANDROID_CERT_SHA256: a33a41d1c296be810fc1e2ee1b5edd61c0a40006e0e38d1cbfc943a80a486094
         run: |
           version="$(jq -r .version package.json)"
-          scripts/sign-apk.sh unsigned/app-release-unsigned.apk "xian-wallet-mobile-${version}.apk" "${version}"
+          scripts/sign-apk.sh unsigned/app-release-unsigned.apk "xian-wallet-app-${version}.apk" "${version}"
 
       - name: Upload signed APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: signed-apk
-          path: xian-wallet-mobile-*.apk
+          path: xian-wallet-app-*.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -251,6 +251,6 @@ jobs:
       - name: Create GitHub release
         uses: xian-technology/xian-meta/.github/actions/github-release@62252d917dbbaecee275061d1ec4d4b1f745a5c4 # main
         with:
-          name: xian-wallet-mobile
+          name: xian-wallet-app
           notes: ${{ needs.build.outputs.notes }}
           files: release-dist/*

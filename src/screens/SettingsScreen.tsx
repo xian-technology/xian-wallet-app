@@ -16,7 +16,7 @@ import type { HomeTabScreenProps } from "../navigation/types";
 import { THEME_LABELS } from "./settings/AppearanceScreen";
 import { autoLockLabel } from "./settings/AutoLockScreen";
 
-const DOCS_URL = "https://docs.xian.technology/tools/xian-wallet-mobile";
+const DOCS_URL = "https://docs.xian.technology/tools/xian-wallet-app";
 
 const UNKNOWN_BIOMETRICS: BiometricStatus = {
   available: false,

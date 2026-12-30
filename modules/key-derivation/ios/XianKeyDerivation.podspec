@@ -2,7 +2,7 @@ Pod::Spec.new do |s|
   s.name = "XianKeyDerivation"
   s.version = "1.0.0"
   s.summary = "PBKDF2 with the system's own crypto"
-  s.homepage = "https://github.com/xian-technology/xian-wallet-mobile"
+  s.homepage = "https://github.com/xian-technology/xian-wallet-app"
   s.license = "Apache-2.0"
   s.author = "Xian"
   s.source = { git: "" }

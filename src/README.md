@@ -2,8 +2,7 @@
 
 ## Purpose
 
-This folder contains the mobile wallet application code: screens, navigation,
-shared components, and the wallet domain layer.
+The phone and desktop apps share screens, navigation, components and wallet logic.
 
 ## Contents
 
@@ -18,6 +17,7 @@ shared components, and the wallet domain layer.
   `walletconnect.ts` + `signing-policy.ts` dapp sessions, `biometrics.ts`
   unlock, `wallet-backup.ts` encrypted backups, plus classification,
   input-validation, polyfill, and haptics helpers.
+- `desktop/` — desktop storage, clipboard, file dialogs, QR images and styling.
 - `theme/` — color and typography tokens.
 - `types.ts` — shared app types.
 

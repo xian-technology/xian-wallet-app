@@ -68,7 +68,7 @@ jest.mock("expo-file-system", () => {
 
   return {
     File: MockFile,
-    Paths: { cache: { uri: "file:///tmp/xian-wallet-mobile/", toString: () => "/tmp/xian-wallet-mobile" } },
+    Paths: { cache: { uri: "file:///tmp/xian-wallet-app/", toString: () => "/tmp/xian-wallet-app" } },
     __setFileText: (uri: string, text: string) => {
       fileTextByUri.set(uri, text);
     },

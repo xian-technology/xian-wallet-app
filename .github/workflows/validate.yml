@@ -36,10 +36,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - &wallet
-        name: Checkout xian-wallet-mobile
+        name: Checkout xian-wallet-app
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          path: xian-wallet-mobile
+          path: xian-wallet-app
 
       - &sdk
         name: Checkout xian-js
@@ -79,7 +79,7 @@ jobs:
           cache: npm
           cache-dependency-path: |
             xian-js/package-lock.json
-            xian-wallet-mobile/package-lock.json
+            xian-wallet-app/package-lock.json
 
       - &build-sdk
         name: Install and build xian-js
@@ -89,24 +89,24 @@ jobs:
           npm run build
 
       - &install-wallet
-        name: Install xian-wallet-mobile
-        working-directory: xian-wallet-mobile
+        name: Install xian-wallet-app
+        working-directory: xian-wallet-app
         run: npm ci
 
       - name: Audit wallet dependencies
-        working-directory: xian-wallet-mobile
+        working-directory: xian-wallet-app
         run: npm run audit:dependencies
 
-      - name: Typecheck xian-wallet-mobile
-        working-directory: xian-wallet-mobile
+      - name: Typecheck xian-wallet-app
+        working-directory: xian-wallet-app
         run: npm run typecheck
 
-      - name: Test xian-wallet-mobile
-        working-directory: xian-wallet-mobile
+      - name: Test xian-wallet-app
+        working-directory: xian-wallet-app
         run: npm test
 
       - name: Build production Android bundle
-        working-directory: xian-wallet-mobile
+        working-directory: xian-wallet-app
         run: npx --no-install expo export --platform android --output-dir dist-ci
 
   desktop:
@@ -136,7 +136,7 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev libssl-dev
 
       - name: Check that the affected D-Bus library stays out of the build
-        working-directory: xian-wallet-mobile/src-tauri
+        working-directory: xian-wallet-app/src-tauri
         run: |
           cargo tree --locked --prefix none > "$RUNNER_TEMP/desktop-dependencies.txt"
           if grep -E '^zbus v5[.]' "$RUNNER_TEMP/desktop-dependencies.txt"; then
@@ -146,12 +146,12 @@ jobs:
 
       - name: Build native desktop packages
         if: runner.os != 'macOS'
-        working-directory: xian-wallet-mobile
+        working-directory: xian-wallet-app
         run: npm run desktop:build -- -- --locked
 
       - name: Build a universal macOS package
         if: runner.os == 'macOS'
-        working-directory: xian-wallet-mobile
+        working-directory: xian-wallet-app
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
           log="$RUNNER_TEMP/mac-build.log"
@@ -164,7 +164,7 @@ jobs:
 
       - name: Verify both Mac architectures, app signature and disk image
         if: runner.os == 'macOS'
-        working-directory: xian-wallet-mobile/src-tauri/target/universal-apple-darwin/release/bundle
+        working-directory: xian-wallet-app/src-tauri/target/universal-apple-darwin/release/bundle
         run: |
           for arch in arm64 x86_64; do
             lipo macos/*.app/Contents/MacOS/xian-wallet -verify_arch "$arch"
@@ -173,12 +173,12 @@ jobs:
           hdiutil verify dmg/*.dmg
 
       - name: Test native commands
-        working-directory: xian-wallet-mobile
+        working-directory: xian-wallet-app
         run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml
 
       - name: Install and exercise the wallet on the Windows desktop
         if: runner.os == 'Windows'
-        working-directory: xian-wallet-mobile
+        working-directory: xian-wallet-app
         shell: powershell
         timeout-minutes: 5
         run: |
@@ -187,7 +187,7 @@ jobs:
 
       - name: Exercise the packaged UI in Chromium and WebKit
         if: runner.os == 'Linux'
-        working-directory: xian-wallet-mobile
+        working-directory: xian-wallet-app
         run: |
           npx --no-install playwright install --with-deps chromium webkit
           npm run desktop:test
@@ -198,7 +198,7 @@ jobs:
           name: xian-desktop-${{ runner.os }}
           if-no-files-found: error
           path: |
-            xian-wallet-mobile/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
-            xian-wallet-mobile/src-tauri/target/release/bundle/nsis/*.exe
-            xian-wallet-mobile/src-tauri/target/release/bundle/deb/*.deb
-            xian-wallet-mobile/src-tauri/target/release/bundle/appimage/*.AppImage
+            xian-wallet-app/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            xian-wallet-app/src-tauri/target/release/bundle/nsis/*.exe
+            xian-wallet-app/src-tauri/target/release/bundle/deb/*.deb
+            xian-wallet-app/src-tauri/target/release/bundle/appimage/*.AppImage

@@ -1,7 +1,7 @@
 import {parsePrivateProfiles} from "@xian-tech/client/matrict-product";
 import { ACCOUNT_TEXT, AccountUpgradeVault, UpgradeError, XianAccount, XianClient, accountWith, askNetwork, canonicalAccountJson, exportAccountMaster, decodeRuntime, freePlace, missingNewAccounts, newAccountOf, nextAccount, oldPhraseKeys, oldPrivateKey, parseAccountVault, parseKnownChains, privateKeyAccount, uncheckedAddressText, upgradeNotice, withNetworkFacts, withNewAccounts, withShownAddress, withUsableAddress, type AccountUpgradeStatus, type KeyChangeStatus, type StoredWalletAccount, type XianSigner, type XianUnsignedTransaction } from "@xian-tech/client";
 /**
- * Mobile wallet controller — portable business logic.
+ * Wallet controller shared by the phone and desktop apps.
  * This keeps wallet storage semantics aligned with wallet-core while using
  * the React Native crypto polyfill for encryption and derivation.
  */
