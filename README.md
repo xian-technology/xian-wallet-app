@@ -89,6 +89,8 @@ assets in `dist/`. The wallet needs the native host for storage and file dialogs
 By default, Tauri writes packages under `src-tauri/target/release/bundle/`.
 The targets are an NSIS installer for Windows, an app and DMG for macOS,
 and a Debian package and AppImage for Linux.
+The macOS build uses an ad hoc signature for local testing. For public
+distribution, use a Developer ID signing identity and notarize the app.
 
 ### Android and iOS
 
