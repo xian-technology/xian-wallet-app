@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - "*"
+      - "desktop/**"
   pull_request:
     branches:
       - "*"
@@ -34,12 +35,14 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout xian-wallet-mobile
+      - &wallet
+        name: Checkout xian-wallet-mobile
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: xian-wallet-mobile
 
-      - name: Checkout xian-js
+      - &sdk
+        name: Checkout xian-js
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ github.repository_owner }}/xian-js
@@ -68,7 +71,8 @@ jobs:
       - name: Report resolved sibling SHAs
         run: python3 xian-meta/scripts/report_workspace_shas.py --workspace-root .
 
-      - name: Set up Node.js
+      - &node
+        name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "24.18.0"
@@ -77,13 +81,15 @@ jobs:
             xian-js/package-lock.json
             xian-wallet-mobile/package-lock.json
 
-      - name: Install and build xian-js
+      - &build-sdk
+        name: Install and build xian-js
         working-directory: xian-js
         run: |
           npm ci
           npm run build
 
-      - name: Install xian-wallet-mobile
+      - &install-wallet
+        name: Install xian-wallet-mobile
         working-directory: xian-wallet-mobile
         run: npm ci
 
@@ -102,3 +108,64 @@ jobs:
       - name: Build production Android bundle
         working-directory: xian-wallet-mobile
         run: npx --no-install expo export --platform android --output-dir dist-ci
+
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Support long native build paths
+        if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+
+      - *wallet
+      - *sdk
+      - *node
+      - *build-sdk
+      - *install-wallet
+
+      - name: Install Linux webview and bundling dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev libssl-dev
+
+      - name: Check that the affected D-Bus library stays out of the build
+        working-directory: xian-wallet-mobile/src-tauri
+        run: |
+          cargo tree --locked --prefix none > "$RUNNER_TEMP/desktop-dependencies.txt"
+          if grep -E '^zbus v5[.]' "$RUNNER_TEMP/desktop-dependencies.txt"; then
+            echo "Unexpected dependency on zbus 5 (RUSTSEC-2026-0724)"
+            exit 1
+          fi
+
+      - name: Build native desktop packages
+        working-directory: xian-wallet-mobile
+        run: npm run desktop:build -- -- --locked
+
+      - name: Test native commands
+        working-directory: xian-wallet-mobile
+        run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml
+
+      - name: Exercise the packaged UI in Chromium and WebKit
+        if: runner.os == 'Linux'
+        working-directory: xian-wallet-mobile
+        run: |
+          npx --no-install playwright install --with-deps chromium webkit
+          npm run desktop:test
+
+      - name: Save desktop packages for testing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: xian-desktop-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            xian-wallet-mobile/src-tauri/target/release/bundle/dmg/*.dmg
+            xian-wallet-mobile/src-tauri/target/release/bundle/nsis/*.exe
+            xian-wallet-mobile/src-tauri/target/release/bundle/deb/*.deb
+            xian-wallet-mobile/src-tauri/target/release/bundle/appimage/*.AppImage
