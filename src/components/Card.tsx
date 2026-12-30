@@ -67,6 +67,6 @@ const useStyles = themed((colors) => ({
   fact: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 16, paddingVertical: 2 },
   label: { flexShrink: 0, maxWidth: "45%" },
   lead: { marginLeft: "auto", marginRight: -8 },
-  value: { flexShrink: 1, textAlign: "right" },
+  value: { flexShrink: 1, minWidth: 0, textAlign: "right" },
   link: { textDecorationLine: "underline" }
 }));

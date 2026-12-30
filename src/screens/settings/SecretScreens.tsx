@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from "react";
 import { View } from "react-native";
-import * as Clipboard from "expo-clipboard";
+import { copyText } from "../../lib/copy-text";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { Banner } from "../../components/Banner";
 import { Button } from "../../components/Button";
@@ -47,8 +47,7 @@ function SecretPage({ warning, submit, reveal, children, doneTitle, onDone }: Se
 
   const copy = async (value: string) => {
     lightTap();
-    await Clipboard.setStringAsync(value);
-    showToast("Copied. Other apps can read the clipboard.", "warning");
+    await copyText(value, showToast);
   };
 
   if (secret === null) {

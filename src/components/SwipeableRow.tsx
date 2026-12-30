@@ -1,12 +1,16 @@
-import React, { useRef } from "react";
+import React, { useRef, useState } from "react";
 import {
   View,
   StyleSheet,
   Animated,
   PanResponder,
+  Platform,
   type LayoutChangeEvent,
 } from "react-native";
 import { PAPER, useColors } from "../theme";
+import { IconButton } from "./Button";
+import { Sheet } from "./Sheet";
+import { Row } from "./Row";
 import { Icon } from "./Icon";
 import { Txt } from "./Txt";
 
@@ -16,12 +20,32 @@ const UNSEEN = { accessibilityElementsHidden: true, importantForAccessibility: "
 
 interface SwipeableRowProps {
   children: React.ReactNode;
+  name: string;
   onSwipeLeft: () => void;
   onSwipeRight: () => void;
 }
 
 /** An asset's row: swiped left it leads to sending, swiped right it hides the asset. */
-export function SwipeableRow({ children, onSwipeLeft, onSwipeRight }: SwipeableRowProps) {
+export function SwipeableRow(props: SwipeableRowProps) {
+  return Platform.OS === "web" ? <AssetMenu {...props} /> : <TouchRow {...props} />;
+}
+
+function AssetMenu({ name, children, onSwipeLeft, onSwipeRight }: SwipeableRowProps) {
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", paddingRight: 6 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>{children}</View>
+      <IconButton icon="more-horizontal" label={`Actions for ${name}`} onPress={() => setOpen(true)} />
+      <Sheet visible={open} title={name} onClose={close}>
+        <Row title={`Send ${name}`} icon="arrow-up" onPress={() => { close(); onSwipeLeft(); }} />
+        <Row title={`Hide ${name}`} icon="eye-off" onPress={() => { close(); onSwipeRight(); }} />
+      </Sheet>
+    </View>
+  );
+}
+
+function TouchRow({ children, onSwipeLeft, onSwipeRight }: SwipeableRowProps) {
   const colors = useColors();
   const translateX = useRef(new Animated.Value(0)).current;
   const rowWidth = useRef(0);

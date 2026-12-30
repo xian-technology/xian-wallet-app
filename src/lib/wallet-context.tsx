@@ -8,10 +8,11 @@ import React, {
 } from "react";
 import { activeChain, missingAddressText, privateKeyAccount, shownAccounts, uncheckedAddressText, type NamedAccount, type ShownWalletAccount } from "@xian-tech/client";
 
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 
+import { reportStorageFailure } from "./storage-health";
 import { NewerWalletDataError } from "./newer-wallet";
-import { observeSessionExpiry, onUse, type SessionDeadline } from "./session-expiry";
+import { observeWalletSession, onUse, type SessionDeadline } from "./session-expiry";
 import {
   type StoredWalletState,
   type Contact,
@@ -317,19 +318,27 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     // First: they say with which page the wallet opens.
-    void loadPreferences().then(setPrefs, () => undefined).then(refresh);
+    void loadPreferences().then(setPrefs, () => undefined).then(refresh).catch(reportStorageFailure);
   }, [refresh]);
-
-  useEffect(() => {
-    if (!state.unlocked) return;
-    return observeSessionExpiry(sessionDeadline, () => setState((prev) => ({ ...prev, unlocked: false })));
-  }, [state.unlocked, prefs.autoLockMinutes]);
 
   const [noteUse] = useState(() => onUse(() => {
     void extendUnlockedSession().then((expiresAt) => {
       if (expiresAt) sessionDeadline.current = expiresAt;
     }, () => undefined); // The time then simply runs on.
   }));
+
+  useEffect(() => {
+    const lock = () => {
+      if (Platform.OS === "web") {
+        // Discard the desktop session and ignore pending reads of its old deadline.
+        sessionDeadline.current = 0;
+        refreshesAsked.current++;
+        void controller.lock();
+      }
+      setState((prev) => ({ ...prev, unlocked: false }));
+    };
+    return observeWalletSession(state.unlocked, prefs.autoLockMinutes, sessionDeadline, noteUse, lock);
+  }, [controller, noteUse, state.unlocked, prefs.autoLockMinutes]);
 
   const open = state.unlocked && state.hasWallet && !state.loading;
   const { networkStatus, checkNetwork } = useNetworkStatus(rpcRef.current, open);
@@ -391,7 +400,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         notifyActivityChanged,
       }}
     >
-      <View style={{ flex: 1 }} onTouchStart={noteUse}>{children}</View>
+      <View style={{ flex: 1 }} onTouchStart={Platform.OS === "web" ? undefined : noteUse}>{children}</View>
     </WalletContext.Provider>
   );
 }

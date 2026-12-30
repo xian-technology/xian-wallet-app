@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Linking } from "react-native";
+import { Platform } from "react-native";
 import { APPS_TEXT, SHOWN_CONNECTED_APPS, appsOverview, type ListedApp } from "@xian-tech/client";
 
 import { ConfirmDialog } from "../components/AppDialog";
@@ -11,6 +11,7 @@ import { Group, Row } from "../components/Row";
 import { ScanSheet } from "../components/ScanSheet";
 import { Screen } from "../components/Screen";
 import { dayName, timeOfDay } from "../lib/activity-view";
+import { openExternal } from "../lib/external-link";
 import { useTask } from "../lib/use-task";
 import { useWalletConnect } from "../lib/use-walletconnect";
 import { useWallet } from "../lib/wallet-context";
@@ -40,11 +41,11 @@ export function AppsScreen({ navigation }: HomeTabScreenProps<"Apps">) {
   );
 
   useEffect(() => navigation.setOptions({
-    headerRight: configured ? () => <Button title="Scan code" icon="maximize" variant="secondary" small onPress={() => setScanning(true)} /> : undefined,
+    headerRight: configured ? () => <Button title={Platform.OS === "web" ? "Connect" : "Scan code"} icon="maximize" variant="secondary" small onPress={() => setScanning(true)} /> : undefined,
     headerRightContainerStyle: { paddingRight: 16 }
   }), [navigation, configured]);
 
-  const open = (url: string) => void run(() => Linking.openURL(url));
+  const open = (url: string) => void run(() => openExternal(url));
   const disconnect = async ({ connection, name }: SessionApp) => {
     await disconnectWalletConnectSession(connection.id);
     await refresh();

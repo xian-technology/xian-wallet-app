@@ -1,0 +1,8 @@
+/* Keep the phone's reading width when the window is maximized. */
+:root { color-scheme: light dark; }
+body { background: Canvas; }
+#root { max-width: 580px; margin-inline: auto; }
+[role="button"]:focus-visible, [role="tab"]:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline: 2px solid Highlight;
+  outline-offset: -2px;
+}

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { BackHandler, View } from "react-native";
-import * as Clipboard from "expo-clipboard";
+import { copyText } from "../lib/copy-text";
 import { Banner } from "../components/Banner";
 import { Button } from "../components/Button";
 import { Input, SECRET_INPUT } from "../components/Input";
@@ -80,8 +80,7 @@ function PhrasePage({ phrase, onDone }: { phrase: string; onDone: (saved: boolea
   const [covered, setCovered] = useState(true);
   const copy = async () => {
     lightTap();
-    await Clipboard.setStringAsync(phrase);
-    showToast("Copied. Other apps can read the clipboard.", "warning");
+    await copyText(phrase, showToast);
   };
   return (
     <StepPage

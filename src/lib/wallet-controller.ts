@@ -522,7 +522,7 @@ export async function extendUnlockedSession(): Promise<number | null> {
     if (generation !== sessionGeneration || !sessionIsLive(session)) return null;
     const expiresAt = sessionExpiry(prefs, Date.now());
     await store.saveUnlockedSession({ ...session, expiresAt });
-    return expiresAt;
+    return generation === sessionGeneration ? expiresAt : null;
   });
 }
 

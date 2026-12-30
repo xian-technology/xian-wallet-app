@@ -12,7 +12,7 @@ export function useWalletConnect(): [WalletConnectRuntimeState, () => void] {
   const sync = useCallback(() => setState(getWalletConnectState()), []);
   useEffect(() => {
     const unsubscribe = subscribeWalletConnect(sync);
-    void initializeWalletConnect().then(sync);
+    void initializeWalletConnect().then(sync, sync);
     return unsubscribe;
   }, [sync]);
   return [state, sync];

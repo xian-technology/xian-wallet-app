@@ -1,5 +1,6 @@
 import "react-native-get-random-values";
 
+import { deriveKey } from "../desktop/derive-key";
 import { gcm } from "@noble/ciphers/aes.js";
 import { pbkdf2Async } from "@noble/hashes/pbkdf2.js";
 import { sha256 } from "@noble/hashes/sha2.js";
@@ -46,6 +47,7 @@ export async function pbkdf2DeriveKey(
 ): Promise<Uint8Array> {
   if (native) return native.pbkdf2Sha256(password, salt, iterations);
   await letScreenPaint();
+  if (globalThis.crypto?.subtle) return deriveKey(crypto.subtle, password, salt, iterations);
   return pbkdf2Async(sha256, password, salt, {
     c: iterations,
     dkLen: PBKDF2_KEY_BYTES,

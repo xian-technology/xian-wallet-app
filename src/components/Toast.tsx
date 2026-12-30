@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { Animated, Linking, Pressable, View } from "react-native";
+import { Animated, Pressable, View } from "react-native";
 import { fonts, RADIUS, themed, useColors } from "../theme";
+import { openExternal } from "../lib/external-link";
 import type { ToastAction, ToastIcon, ToastTone } from "../lib/wallet-context";
 import { Icon, type IconName } from "./Icon";
 import { EASE, motionTime } from "./motion";
@@ -42,7 +43,7 @@ export function Toast({ message, tone = "info", detail, action, icon = tone, onD
   }, [shown, onDismiss, duration, message, tone, detail, action?.label, action?.url, icon]);
 
   const press = () => {
-    if (action) void Linking.openURL(action.url);
+    if (action) void openExternal(action.url).catch(() => undefined);
     onDismiss();
   };
 

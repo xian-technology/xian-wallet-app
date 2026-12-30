@@ -26,7 +26,7 @@ export function AppearanceScreen() {
       <Group title="Home">
         <ToggleRow
           title="Actions at the bottom"
-          note="Send, Receive, Swap and Private stay within reach of your thumb"
+          note="Keep actions visible while scrolling"
           icon="arrow-down-circle"
           on={prefs.quickActionsPosition === "bottom"}
           onToggle={() => void updatePrefs({ quickActionsPosition: prefs.quickActionsPosition === "bottom" ? "top" : "bottom" })}

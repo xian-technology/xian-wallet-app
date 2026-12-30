@@ -259,6 +259,12 @@ async function queueSendCall(
   throw new Error("request was not queued");
 }
 
+it("can retry a failed first connection to WalletConnect", async () => {
+  mockCore.mockImplementationOnce(() => { throw new Error("offline"); });
+  await expect(initializeWalletConnect()).rejects.toThrow("offline");
+  await expect(initializeWalletConnect()).resolves.toBeUndefined();
+});
+
 describe("links from apps", () => {
   const link = (topic: string) => `xianwallet://wc?uri=${encodeURIComponent(`wc:${topic}@2?symKey=ab`)}`;
   beforeEach(() => { mockPair.mockClear(); });

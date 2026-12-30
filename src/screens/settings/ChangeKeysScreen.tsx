@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import { Linking } from "react-native";
 import { KEY_CHANGE_TEXT } from "@xian-tech/client";
 import { Banner } from "../../components/Banner";
 import { Button } from "../../components/Button";
@@ -7,6 +6,8 @@ import type { BackupFile } from "../../components/ChosenFile";
 import { KeyedAccount, KeysSent, NewKeys, OpenChangedKeys, type NewKeysWay } from "../../components/NewKeys";
 import { Screen, Working } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
+import { openExternal } from "../../lib/external-link";
+import { useTask } from "../../lib/use-task";
 import { useKeyChange } from "../../lib/use-upgrade";
 import { useWallet } from "../../lib/wallet-context";
 import type { RootStackScreenProps } from "../../navigation/types";
@@ -30,10 +31,11 @@ const AGAIN: NewKeysWay["words"] = {
   final: "Afterwards the backup file from before can do nothing with this account.",
   hurry: "Whoever has that file and its password could do this before you, and the account would be theirs. So don’t wait."
 };
-const guide = <Button title="How to move to a new wallet" variant="secondary" onPress={() => void Linking.openURL(GUIDE_URL)} />;
 
 /** For somebody whose recovery phrase or backup file another person may know: other keys for the account in use. */
 export function ChangeKeysScreen({ navigation }: RootStackScreenProps<"ChangeKeys">) {
+  const { run } = useTask();
+  const guide = <Button title="How to move to a new wallet" variant="secondary" onPress={() => void run(() => openExternal(GUIDE_URL))} />;
   const { state, controller, checkUpgrade } = useWallet();
   const { change, checkChange } = useKeyChange({ controller: controller!, account: state.publicKey ?? "", address: state.publicKey, watching: true });
   // The other pages have to know as well whether the account can send.

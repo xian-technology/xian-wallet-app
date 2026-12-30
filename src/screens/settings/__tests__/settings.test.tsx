@@ -1,5 +1,5 @@
 import React from "react";
-import { Linking } from "react-native";
+import { Linking, Platform } from "react-native";
 import { fireEvent, render, waitFor } from "@testing-library/react-native";
 import * as Clipboard from "expo-clipboard";
 import * as Picker from "expo-document-picker";
@@ -411,4 +411,15 @@ it("reminds of an unsaved phrase before the wallet is removed", async () => {
   await fireEvent.press(screen.getByText("Remove wallet"));
   await waitFor(() => expect(controller.removeWallet).toHaveBeenCalledTimes(1));
   expect(mockEndSessions).toHaveBeenCalledTimes(1);
+});
+
+it("warns that disabling desktop inactivity locking only lasts for this session", async () => {
+  const os = Platform.OS;
+  try {
+    Platform.OS = "web";
+    wallet({}, { autoLockMinutes: null });
+    const screen = await render(<AutoLockScreen />);
+    expect(screen.queryByText(/phone/)).toBeNull();
+    expect(screen.getByText(/starts locked/)).toBeTruthy();
+  } finally { Platform.OS = os; }
 });

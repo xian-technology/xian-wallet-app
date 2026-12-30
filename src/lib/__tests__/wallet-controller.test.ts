@@ -333,6 +333,19 @@ describe("wallet-controller", () => {
     await expect(extendUnlockedSession()).resolves.toBeNull();
   });
 
+  it("drops the old deadline when a lock arrives during an activity save", async () => {
+    const controller = createWalletController();
+    await controller.createWallet({ password: "secret123", privateKey: VALID_PRIVATE_KEY });
+    let locked: Promise<void> | undefined;
+    mockStore.saveUnlockedSession.mockImplementationOnce(async () => {
+      locked = controller.lock();
+    });
+    const expiresAt = await extendUnlockedSession();
+    await locked;
+    expect(mockStoredSession).toBeNull();
+    expect(expiresAt).toBeNull();
+  });
+
   it("deletes an orphaned unlocked session when wallet state is missing", async () => {
     mockStoredSession = {
       version: 2,

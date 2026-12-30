@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { View } from "react-native";
-import * as Clipboard from "expo-clipboard";
+import { copyText } from "../lib/copy-text";
 import { upgradeNotice, type NewKeysOpen } from "@xian-tech/client";
 import { MIN_PASSWORD_LENGTH, newPasswordProblem } from "../lib/new-password";
 import { pickWalletBackup } from "../lib/pick-wallet-backup";
@@ -94,10 +94,7 @@ export function OpenChangedKeys({ state, publicKey, look, children }: { state: "
 
 function TooLittle({ open, way: { words }, children }: Props) {
   const { showToast } = useWallet();
-  const copy = async () => {
-    await Clipboard.setStringAsync(open.publicKey);
-    showToast("Address copied.", "success");
-  };
+  const copy = () => copyText(open.publicKey, showToast, "Address copied.");
   return (
     <Screen footer={<Button title="Copy address" icon="copy" onPress={() => void copy()} />}>
       <Txt tone="muted">{`${words.why} This costs ${open.cost} XIAN, and the account has too little.`}</Txt>
@@ -161,7 +158,7 @@ function Steps({ open, way, children }: Props) {
       <Input label="Password for the file" value={password} onChangeText={setPassword} secureTextEntry placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`} />
       <Input label="Repeat it" value={repeated} onChangeText={setRepeated} secureTextEntry />
       <Button title={open.keys === "none" ? "Save backup file" : "Save the file again"} variant={open.keys === "none" ? "primary" : "secondary"} loading={saving.busy} disabled={busy || !password} onPress={() => void save()} />
-      <Txt kind="note" tone="muted">Keep it outside this phone too, for example in your cloud storage or on a computer, and write the password down somewhere else.</Txt>
+      <Txt kind="note" tone="muted">Keep another copy on a different device and write the password down somewhere else.</Txt>
     </>
   );
   const checkStep = (

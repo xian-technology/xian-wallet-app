@@ -1,15 +1,16 @@
 import React from "react";
-import { act, fireEvent, render } from "@testing-library/react-native";
-import { Text } from "react-native";
+import { act, cleanup, fireEvent, render } from "@testing-library/react-native";
+import { Platform, Text } from "react-native";
 import { ACCOUNT_TEXT } from "@xian-tech/client";
 import { NewerWalletDataError } from "../newer-wallet";
 import { WalletProvider, useWallet } from "../wallet-context";
 
 const START = 1_800_000_000_000;
+const mockLock = jest.fn(async () => { mockSession = null; });
 const mockExtend = jest.fn(async (): Promise<number | null> => Date.now() + 300_000);
 
 jest.mock("../wallet-controller", () => ({
-  createWalletController: () => ({ addNewAccounts: async () => false, meetNetwork: () => mockMeetNetwork() }),
+  createWalletController: () => ({ lock: mockLock, addNewAccounts: async () => false, meetNetwork: () => mockMeetNetwork() }),
   extendUnlockedSession: () => mockExtend(),
   loadUnlockedWalletMaterial: async () => mockSession
 }));
@@ -341,5 +342,106 @@ describe("what belongs to one network and account", () => {
     expect(mockSuccessTap).toHaveBeenCalledTimes(1);
     await answer("505");
     expect(xian()).toBe("505");
+  });
+});
+
+describe("desktop session", () => {
+  const system = Platform.OS;
+  const original = { addEventListener: window.addEventListener, removeEventListener: window.removeEventListener };
+  const location = window.location;
+  const reload = jest.fn();
+  const handlers = new Map<string, (event: object) => void>();
+  const emit = async (type: string, props: object = {}) => {
+    const event = { type, isTrusted: true, preventDefault: jest.fn(), stopImmediatePropagation: jest.fn(), ...props };
+    await act(async () => handlers.get(type)?.(event));
+    return event;
+  };
+  beforeEach(async () => {
+    mockLock.mockClear();
+    reload.mockClear();
+    mockLoadPreferences.mockResolvedValue({ autoLockMinutes: 5 });
+    Platform.OS = "web";
+    Object.assign(window, {
+      location: { reload },
+      addEventListener: (type: string, handle: (event: object) => void) => handlers.set(type, handle),
+      removeEventListener: (type: string, handle: (event: object) => void) => {
+        if (handlers.get(type) === handle) handlers.delete(type);
+      }
+    });
+    await render(<WalletProvider><Page /></WalletProvider>);
+    await wait(0);
+  });
+  afterEach(async () => {
+    await cleanup();
+    Platform.OS = system;
+    mockLoadPreferences.mockResolvedValue({});
+    Object.assign(window, original, { location });
+    handlers.clear();
+  });
+
+  it.each(["keydown", "pointerdown", "wheel"])("resets the countdown on %s and clears keys when it runs out", async (type) => {
+    await wait(240_000);
+    await emit(type, { key: "a" });
+    await wait(299_999);
+    expect(wallet.state.unlocked).toBe(true);
+    await wait(1);
+    expect(wallet.state.unlocked).toBe(false);
+    expect(mockLock).toHaveBeenCalledTimes(1);
+    await emit(type, { key: "a" });
+    expect(mockExtend).toHaveBeenCalledTimes(1);
+  });
+
+  it("drops pending password and phrase inputs on sleep before a session opens", async () => {
+    await emit("xian-lock");
+    expect(wallet.state.unlocked).toBe(false);
+    await emit("xian-lock");
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears entry fields after inactivity but leaves the untouched welcome and lock pages alone", async () => {
+    await emit("xian-lock");
+    await wait(600_000);
+    expect(reload).not.toHaveBeenCalled();
+    await emit("keydown", { key: "a" });
+    await wait(60_000);
+    await emit("wheel");
+    await wait(299_999);
+    expect(reload).not.toHaveBeenCalled();
+    await wait(1);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not extend the session on mouse movement, synthetic events or window focus", async () => {
+    await emit("pointermove");
+    await emit("pointerdown", { isTrusted: false });
+    await emit("focus");
+    expect(mockExtend).not.toHaveBeenCalled();
+    jest.setSystemTime(START + 300_000);
+    await emit("focus");
+    expect(mockLock).toHaveBeenCalledTimes(1);
+    expect(wallet.state.unlocked).toBe(false);
+  });
+
+  it("blocks the first action after suspension when the wallet expired while asleep", async () => {
+    jest.setSystemTime(START + 300_000);
+    const event = await emit("pointerdown");
+    expect(event.stopImmediatePropagation).toHaveBeenCalled();
+    expect(mockExtend).not.toHaveBeenCalled();
+    expect(wallet.state.unlocked).toBe(false);
+  });
+
+  it.each([{ ctrlKey: true }, { metaKey: true }])("locks on the %p + L shortcut", async (modifier) => {
+    const event = await emit("keydown", { key: "l", ...modifier });
+    expect(event.preventDefault).toHaveBeenCalled();
+    expect(mockLock).toHaveBeenCalledTimes(1);
+    expect(wallet.sessionDeadline.current).toBe(0);
+    expect(wallet.state.unlocked).toBe(false);
+  });
+
+  it("locks on a native sleep notice even with the longest deadline", async () => {
+    wallet.sessionDeadline.current = Number.MAX_SAFE_INTEGER;
+    await emit("xian-lock");
+    expect(mockLock).toHaveBeenCalledTimes(1);
+    expect(wallet.state.unlocked).toBe(false);
   });
 });

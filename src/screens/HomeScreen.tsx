@@ -155,6 +155,8 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
         <Group tone="warningSoft">
           <Row
             {...notice}
+            titleLines={2}
+            noteLines={2}
             lead={<RowIcon name="alert-triangle" tone="warning" background="bg" />}
             leads="in"
             onPress={() => navigation.navigate("Networks")}
@@ -231,6 +233,7 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
           return (
             <SwipeableRow
               key={asset.contract}
+              name={symbol}
               onSwipeLeft={() => navigation.navigate("Send", { token: asset.contract })}
               onSwipeRight={() => void hide(asset.contract)}
             >

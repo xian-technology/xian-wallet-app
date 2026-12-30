@@ -2,6 +2,8 @@
 import "./src/lib/crypto-polyfill";
 
 import React, { useEffect } from "react";
+import { useStorageFailure } from "./src/lib/storage-health";
+import { Text, View } from "react-native";
 import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
 import { DarkTheme, DefaultTheme, NavigationContainer, type Theme } from "@react-navigation/native";
@@ -194,7 +196,18 @@ function useNavigationTheme(): Theme {
 export default function App() {
   const [fontsLoaded, fontError] = useFonts(fontAssets);
   const theme = useNavigationTheme();
+  const storageFailed = useStorageFailure();
   useEffect(() => watchWalletConnectLinks(), []);
+  if (storageFailed) {
+    return (
+      <View style={{ flex: 1, justifyContent: "center", padding: 24, backgroundColor: theme.colors.background }}>
+        <Text accessibilityRole="alert" style={{ color: theme.colors.text, fontSize: 17 }}>
+          Cannot safely open or save wallet data. Check available disk space and file permissions,
+          then restart Xian Wallet. Keep your wallet files in place.
+        </Text>
+      </View>
+    );
+  }
   if (!fontsLoaded && !fontError) {
     return null;
   }
