@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { usePreventRemove } from "@react-navigation/native";
-import { ownedPictures, type NftPicture } from "@xian-tech/client";
+import { namePrice, ownedPictures, type NftPicture } from "@xian-tech/client";
 import { Button } from "../../components/Button";
 import { ReviewActions } from "../../components/ReviewActions";
 import { Screen, Working } from "../../components/Screen";
@@ -11,8 +11,8 @@ import { useTask } from "../../lib/use-task";
 import { useWallet } from "../../lib/wallet-context";
 import type { RootStackScreenProps } from "../../navigation/types";
 import { useColors } from "../../theme";
-import { approve, lookUp, lookUpPicture, openReview, sendChange, type NamesFlow } from "./actions";
-import { CHANGE_TEXT, isApproved, stepBefore, titleOf, type NamesStep } from "./changes";
+import { approve, lookUp, lookUpPicture, openReview, sendChange, xian, type NamesFlow } from "./actions";
+import { isApproved, stepBefore, textOf, titleOf, type NamesStep } from "./changes";
 import { NameList, NamePage, OfferPage, PicturesPage, ReviewPage } from "./views";
 
 type At<Place extends NamesStep["at"]> = Extract<NamesStep, { at: Place }>;
@@ -112,7 +112,7 @@ function NameStep({ flow, step, busy }: StepProps<"name">) {
         busy={busy}
         choose={() => void openReview(flow, { kind: "choose", name: name.name })}
         openPictures={() => flow.go({ at: "pictures", name: name.name })}
-        renew={() => flow.go({ at: "offer", change: { kind: "renew", name: name.name } })}
+        renew={() => flow.go({ at: "offer", change: { kind: "renew", name: name.name, term: "period" } })}
       />
     </Screen>
   );
@@ -121,12 +121,19 @@ function NameStep({ flow, step, busy }: StepProps<"name">) {
 function OfferStep({ flow, step: { change }, busy }: StepProps<"offer">) {
   const { offer } = flow.names;
   if (!offer) return <ListStep flow={flow} busy={busy} />;
-  const action = isApproved(offer)
+  const action = isApproved(offer, change.term)
     ? <Button title="Review" loading={busy} onPress={() => void openReview(flow, change)} />
-    : <Button title={`Approve ${offer.price} XIAN`} variant="sign" loading={busy} onPress={() => void approve(flow, change, offer)} />;
+    : <Button title={`Approve ${xian(namePrice(offer, change.term))}`} variant="sign" loading={busy} onPress={() => void approve(flow, change, offer)} />;
   return (
     <Screen footer={action}>
-      <OfferPage account={flow.account} change={change} owned={ownedName(flow, change.name)} offer={offer} balance={flow.balance} />
+      <OfferPage
+        account={flow.account}
+        change={change}
+        owned={ownedName(flow, change.name)}
+        offer={offer}
+        balance={flow.balance}
+        choose={(term) => flow.go({ at: "offer", change: { ...change, term } })}
+      />
     </Screen>
   );
 }
@@ -159,7 +166,7 @@ function PicturesStep({ flow, step: { name }, busy }: StepProps<"pictures">) {
 function ReviewStep({ flow, step }: Omit<StepProps<"review">, "busy">) {
   const { review, go } = flow;
   return (
-    <Screen footer={<ReviewActions title={CHANGE_TEXT[step.change.kind].send} back="Cancel" review={review} send={() => sendChange(flow, step)} edit={() => go(step.from)} />}>
+    <Screen footer={<ReviewActions title={textOf(step.change).send} back="Cancel" review={review} send={() => sendChange(flow, step)} edit={() => go(step.from)} />}>
       <ReviewPage account={flow.account} step={step} offer={flow.names.offer} />
     </Screen>
   );

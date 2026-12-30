@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { ActivityIndicator, Pressable, useWindowDimensions, View } from "react-native";
-import type { NameOffer, NftPicture, OwnedName } from "@xian-tech/client";
+import { namePrice, type NameOffer, type NameTerm, type NftPicture, type OwnedName } from "@xian-tech/client";
 import { Banner, Empty, Pill, Statement } from "../../components/Banner";
 import { Button } from "../../components/Button";
 import { Card, Fact } from "../../components/Card";
@@ -9,21 +9,28 @@ import { CODE_INPUT, Input } from "../../components/Input";
 import { Group, Row, type RowProps } from "../../components/Row";
 import { AccountSeal } from "../../components/Seal";
 import { Txt } from "../../components/Txt";
-import { formatBalance } from "../../lib/format";
 import { lightTap } from "../../lib/haptics";
 import { formatFee } from "../../lib/unused-chi";
 import type { AccountNames } from "../../lib/use-names";
 import { GUTTER, RADIUS, themed, useColors } from "../../theme";
-import { callOf, CHANGE_TEXT, isApproved, isPaid, type NamesStep, type PaidNameChange } from "./changes";
+import { xian } from "./actions";
+import { callOf, isApproved, isPaid, textOf, type NamesStep, type PaidNameChange } from "./changes";
 
 const DAY_MS = 86_400_000;
 const SEAL = 72;
 const TILE_GAP = 10;
 
-const period = (days: number) => (days === 1 ? "1 day" : `${days} days`);
-const terms = (offer: NameOffer) => `${offer.price} XIAN for ${period(offer.days)}`;
+const period = (days: number) => (days === 365 ? "1 year" : days === 1 ? "1 day" : `${days} days`);
+const terms = (offer: NameOffer) => `${xian(offer.price)} for ${period(offer.days)}`;
+const allTerms = (offer: NameOffer) => terms(offer) + (offer.foreverPrice === null ? "" : ` or ${xian(offer.foreverPrice)} forever`);
+const time = (offer: NameOffer, term: NameTerm) => (term === "forever" ? "Forever" : period(offer.days));
 const day = (time: Date | number) => new Date(time).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
-const expiresSoon = ({ expires }: OwnedName) => expires !== null && expires.getTime() - Date.now() <= 30 * DAY_MS;
+const expiresSoon = ({ expires }: OwnedName) => expires instanceof Date && expires.getTime() - Date.now() <= 30 * DAY_MS;
+
+function until({ expires }: OwnedName, text: { waiting: string; date: string }): string {
+  if (expires === null) return text.waiting;
+  return expires === "forever" ? "Yours forever" : `${text.date} ${day(expires)}`;
+}
 
 function Loading({ label }: { label: string }) {
   const colors = useColors();
@@ -61,7 +68,7 @@ export function NameList({ account, offer, owned, error, busy, retry, open, look
           <Row
             key={name.name}
             title={name.name}
-            note={name.expires === null ? "Starts with the next block" : `Until ${day(name.expires)}`}
+            note={until(name, { waiting: "Starts with the next block", date: "Until" })}
             lead={<AccountSeal address={account} image={name.image} />}
             attention={expiresSoon(name) ? "Expires soon" : undefined}
             end={name.primary && <Pill tone="muted">Primary</Pill>}
@@ -83,7 +90,7 @@ export function NameList({ account, offer, owned, error, busy, retry, open, look
 function NameSearch({ offer, first, busy, lookUp }: { offer: NameOffer; first: boolean } & Pick<NameListProps, "busy" | "lookUp">) {
   const [text, setText] = useState("");
   const { title, hint } = offer.open
-    ? { title: first ? "Get a name" : "Get another name", hint: `A free name costs ${terms(offer)}. It has 3 to 32 characters: a to z and digits.` }
+    ? { title: first ? "Get a name" : "Get another name", hint: `A free name costs ${allTerms(offer)}. It has 3 to 32 characters: a to z and digits.` }
     : { title: "Look up a name", hint: "This network does not register new names at the moment." };
   const ready = text.trim() !== "" && !busy;
   return (
@@ -118,13 +125,19 @@ export function NamePage({ account, name, offer, busy, choose, openPictures, ren
   const waiting = name.expires === null;
   const soon = expiresSoon(name);
   const row = (props: RowProps) => <Row key={props.title} {...props} leads="in" disabled={waiting || busy} />;
-  const renewal = row({ title: "Renew", note: offer ? terms(offer) : undefined, icon: "repeat", onPress: renew });
+  const renewal = offer && name.expires !== "forever" && row({
+    ...(offer.foreverPrice === null
+      ? { title: "Renew", note: terms(offer) }
+      : { title: "Renew or keep forever", note: `From ${xian(offer.price)}` }),
+    icon: "repeat",
+    onPress: renew
+  });
   return (
     <>
       <Statement
         lead={<AccountSeal address={account} image={name.image} size={SEAL} />}
         title={name.name}
-        note={waiting ? "Registered" : `Yours until ${day(name.expires!)}`}
+        note={until(name, { waiting: "Registered", date: "Yours until" })}
       >
         {name.primary && <Pill tone="muted">Primary name</Pill>}
       </Statement>
@@ -146,9 +159,19 @@ interface OfferPageProps {
   owned: OwnedName | undefined;
   offer: NameOffer;
   balance: string | null | undefined;
+  choose: (term: NameTerm) => void;
 }
 
-export function OfferPage({ account, change, owned, offer, balance }: OfferPageProps) {
+const TERMS = ["period", "forever"] as const;
+const TERM_NOTES = {
+  register: { period: "Renew it whenever you like", forever: "Pay once, never renew" },
+  renew: { period: "Added to the time that is left", forever: "Pay once, never renew" }
+} as const;
+
+export function OfferPage({ account, change, owned, offer, balance, choose }: OfferPageProps) {
+  const { term } = change;
+  // A renewal adds to the time that is left.
+  const start = owned?.expires instanceof Date ? owned.expires.getTime() : Date.now();
   return (
     <>
       <Statement
@@ -156,17 +179,44 @@ export function OfferPage({ account, change, owned, offer, balance }: OfferPageP
         title={change.name}
         note={change.kind === "renew" ? "Renew it before it expires, or others can register it" : "This name is free"}
       />
+      {offer.foreverPrice !== null && (
+        <Group title="How long">
+          {TERMS.map((option) => (
+            <Row
+              key={option}
+              title={time(offer, option)}
+              note={TERM_NOTES[change.kind][option]}
+              value={xian(namePrice(offer, option))}
+              // Keeps the prices in line beside the check mark.
+              end={option !== term && <View style={{ width: 19 }} />}
+              selected={option === term}
+              onPress={() => choose(option)}
+            />
+          ))}
+        </Group>
+      )}
+      {change.kind === "renew" && term === "forever" && (
+        <Txt kind="note" tone="muted">Forever costs the full price. The time you already paid for is not deducted.</Txt>
+      )}
       <Card>
-        <Fact label="Price" value={`${offer.price} XIAN`} />
-        <Fact label="Period" value={period(offer.days)} />
-        <Fact label="Yours until" value={day((owned?.expires?.getTime() ?? Date.now()) + offer.days * DAY_MS)} />
-        <Fact label="You have" value={`${formatBalance(balance, undefined)} XIAN`} />
+        {offer.foreverPrice === null && <PriceFacts offer={offer} term={term} />}
+        {term === "period" && <Fact label="Yours until" value={day(start + offer.days * DAY_MS)} />}
+        <Fact label="You have" value={xian(balance)} />
       </Card>
       <Txt kind="note" tone="muted">
-        {isApproved(offer)
+        {isApproved(offer, term)
           ? "Step 2 of 2: the registry may take the price from your account. Next you see the fee."
           : "Step 1 of 2: allow the registry to take the price from your account. Each step has a network fee."}
       </Txt>
+    </>
+  );
+}
+
+function PriceFacts({ offer, term }: { offer: NameOffer; term: NameTerm }) {
+  return (
+    <>
+      <Fact label="Price" value={xian(namePrice(offer, term))} />
+      <Fact label="Period" value={time(offer, term)} />
     </>
   );
 }
@@ -248,14 +298,9 @@ export function ReviewPage({ account, step, offer }: { account: string; step: Ex
   const picture = change.kind === "picture" ? change.picture : null;
   return (
     <>
-      <Statement lead={<AccountSeal address={account} image={picture?.image} size={SEAL} />} title={change.name} note={CHANGE_TEXT[change.kind].title} />
+      <Statement lead={<AccountSeal address={account} image={picture?.image} size={SEAL} />} title={change.name} note={textOf(change).title} />
       <Card title="Transaction summary">
-        {isPaid(change) && offer && (
-          <>
-            <Fact label="Price" value={`${offer.price} XIAN`} />
-            <Fact label="Period" value={period(offer.days)} />
-          </>
-        )}
+        {isPaid(change) && offer && <PriceFacts offer={offer} term={change.term} />}
         {picture && <Fact label="Picture" value={picture.title} />}
         {picture && <Fact label="Token" value={picture.avatar.replace(/^xsc005:/, "")} mono />}
         <Fact label="Fee" value={formatFee(estimate.estimated, chiRate)} />

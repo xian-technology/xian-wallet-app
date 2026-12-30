@@ -1,4 +1,4 @@
-import { nameCalls, type NameCall, type NameOffer, type NftPicture } from "@xian-tech/client";
+import { nameCalls, namePrice, type NameCall, type NameOffer, type NameTerm, type NftPicture } from "@xian-tech/client";
 import { fixedUnits } from "@xian-tech/dex";
 import type { ChiEstimate } from "../../lib/rpc-client";
 
@@ -6,6 +6,7 @@ import type { ChiEstimate } from "../../lib/rpc-client";
 export interface PaidNameChange {
   kind: "register" | "renew";
   name: string;
+  term: NameTerm;
 }
 
 export type NameChange =
@@ -29,20 +30,25 @@ interface ChangeText {
   failed: string;
 }
 
-export const CHANGE_TEXT: Record<NameChange["kind"], ChangeText> = {
+const CHANGE_TEXT: Record<NameChange["kind"] | "keep", ChangeText> = {
   register: { title: "Register this name", send: "Register name", sending: "Registering", done: "Name registered.", failed: "The name was not registered." },
   renew: { title: "Renew this name", send: "Renew name", sending: "Renewing", done: "Name renewed.", failed: "The name was not renewed." },
+  keep: { title: "Keep this name forever", send: "Keep forever", sending: "Buying", done: "This name is yours forever.", failed: "The name did not change." },
   choose: { title: "Show this name for your account", send: "Use this name", sending: "Choosing", done: "This is your name now.", failed: "Your name did not change." },
   picture: { title: "Set this picture", send: "Set picture", sending: "Setting the picture of", done: "Picture set.", failed: "The picture was not set." },
   unpicture: { title: "Remove the picture", send: "Remove picture", sending: "Removing the picture of", done: "Picture removed.", failed: "The picture was not removed." }
 };
 
+export function textOf(change: NameChange): ChangeText {
+  return CHANGE_TEXT[change.kind === "renew" && change.term === "forever" ? "keep" : change.kind];
+}
+
 export function callOf(change: NameChange): NameCall {
   switch (change.kind) {
     case "register":
-      return nameCalls.register(change.name);
+      return nameCalls.register(change.name, change.term);
     case "renew":
-      return nameCalls.renew(change.name);
+      return nameCalls.renew(change.name, change.term);
     case "choose":
       return nameCalls.choose(change.name);
     case "picture":
@@ -56,8 +62,8 @@ export function isPaid(change: NameChange): change is PaidNameChange {
   return change.kind === "register" || change.kind === "renew";
 }
 
-export function isApproved(offer: NameOffer): boolean {
-  return fixedUnits(offer.approved) >= fixedUnits(offer.price);
+export function isApproved(offer: NameOffer, term: NameTerm): boolean {
+  return fixedUnits(offer.approved) >= fixedUnits(namePrice(offer, term));
 }
 
 export function stepBefore(step: NamesStep): NamesStep {

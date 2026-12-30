@@ -1,5 +1,6 @@
-import { nameCalls, nameStanding, ownedPicture, xianName, type NameOffer, type NameStanding, type NftPicture } from "@xian-tech/client";
+import { nameCalls, namePrice, nameStanding, ownedPicture, xianName, type NameOffer, type NameStanding, type NftPicture } from "@xian-tech/client";
 import { fixedUnits } from "@xian-tech/dex";
+import { formatBalance } from "../../lib/format";
 import { nativeSpendShortfall } from "../../lib/native-fee";
 import type { SendOutcome } from "../../lib/rpc-client";
 import { sendCall, type SendingPage } from "../../lib/send-call";
@@ -7,7 +8,7 @@ import { rememberName } from "../../lib/storage";
 import { transactionSucceeded } from "../../lib/transaction-notifications";
 import type { useNames } from "../../lib/use-names";
 import type { useTask } from "../../lib/use-task";
-import { callOf, CHANGE_TEXT, isApproved, isPaid, type NameChange, type NamesStep } from "./changes";
+import { callOf, isApproved, isPaid, textOf, type NameChange, type NamesStep, type PaidNameChange } from "./changes";
 
 /** What the actions of the names screen work with. */
 export interface NamesFlow extends SendingPage {
@@ -31,6 +32,8 @@ const STANDING_TEXT: Record<Exclude<NameStanding, "free" | "own">, string> = {
 
 const APPROVAL_LABELS = { sent: "Approval sent.", finalized: "Approval complete.", accepted: "Approval accepted.", failed: "Approval failed." };
 
+export const xian = (amount: string | null | undefined) => `${formatBalance(amount, undefined)} XIAN`;
+
 /** Opens a name of the account, or offers a free one. */
 export function lookUp(flow: NamesFlow, text: string) {
   const { wallet, account, names, at, go } = flow;
@@ -45,7 +48,7 @@ export function lookUp(flow: NamesFlow, text: string) {
     } else if (standing !== "free") {
       wallet.showToast(STANDING_TEXT[standing], "warning");
     } else if (names.offer?.open) {
-      go({ at: "offer", change: { kind: "register", name } });
+      go({ at: "offer", change: { kind: "register", name, term: "period" } });
     } else {
       wallet.showToast("This name is free, but this network does not register new names at the moment.", "warning");
     }
@@ -60,7 +63,7 @@ export function openReview(flow: NamesFlow, change: NameChange, offer = flow.nam
     const context = review.capture();
     const [estimate, chiRate] = await Promise.all([rpc.estimateChi({ sender: account, ...callOf(change) }), rpc.getChiRate()]);
     if (at.current !== from) return;
-    const amount = isPaid(change) && offer ? offer.price : "0";
+    const amount = isPaid(change) && offer ? namePrice(offer, change.term) : "0";
     const shortfall = nativeSpendShortfall({ balance, amount, chi: estimate.supply, chiRate });
     if (shortfall) throw new Error(`Your balance does not cover this and the network fee of ${shortfall.fee} XIAN.`);
     if (review.confirm(context)) go({ at: "review", change, from, estimate, chiRate });
@@ -68,27 +71,28 @@ export function openReview(flow: NamesFlow, change: NameChange, offer = flow.nam
 }
 
 /** Lets the registry take exactly the price that is shown, then goes on to the review. */
-export async function approve(flow: NamesFlow, change: NameChange, { price }: NameOffer): Promise<void> {
+export async function approve(flow: NamesFlow, change: PaidNameChange, offer: NameOffer): Promise<void> {
   const { balance, names, review, at, setSending } = flow;
+  const price = namePrice(offer, change.term);
   if (balance != null && fixedUnits(balance) < fixedUnits(price)) {
-    flow.wallet.showToast(`The name costs ${price} XIAN. This account has ${balance} XIAN.`, "danger");
+    flow.wallet.showToast(`The name costs ${xian(price)}. This account has ${xian(balance)}.`, "danger");
     return;
   }
   const from = at.current;
   review.confirm(review.capture());
-  setSending(`Approving ${price} XIAN…`);
+  setSending(`Approving ${xian(price)}…`);
   await sendCall(flow, nameCalls.approve(price), APPROVAL_LABELS);
   const next = await names.reload();
   if (at.current !== from) return;
   // The price may have risen meanwhile: then the offer shows the new one.
-  if (next?.offer && isApproved(next.offer)) await openReview(flow, change, next.offer);
+  if (next?.offer && isApproved(next.offer, change.term)) await openReview(flow, change, next.offer);
   setSending(null);
 }
 
 export async function sendChange(flow: NamesFlow, { change, estimate }: Extract<NamesStep, { at: "review" }>): Promise<SendOutcome> {
   const { names, at, go, setSending } = flow;
   const from = at.current;
-  const text = CHANGE_TEXT[change.kind];
+  const text = textOf(change);
   setSending(`${text.sending} ${change.name}…`);
   // First, since the app may be closed before the answer.
   if (change.kind === "register") await rememberName(names.key, change.name);

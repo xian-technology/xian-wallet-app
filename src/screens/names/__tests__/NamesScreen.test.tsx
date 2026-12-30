@@ -1,6 +1,6 @@
 import React from "react";
 import { act, configure, fireEvent, render, waitFor } from "@testing-library/react-native";
-import { nameCalls } from "@xian-tech/client";
+import { nameCalls, type NameOffer } from "@xian-tech/client";
 
 const mockUseWallet = jest.fn();
 const mockMaterial = jest.fn();
@@ -34,7 +34,7 @@ const picture = { avatar: "xsc005:con_nft/1", title: "Snek", image: "data:image/
 const owned = (change = {}) => ({ name: "alice", primary: false, expires: EXPIRES, avatar: null, image: null, ...change });
 const FINAL = { submitted: true, admission: "accepted", finalized: true, txHash: "AA" };
 
-let chain: { offer: { open: boolean; price: string; days: number; approved: string } | null; names: ReturnType<typeof owned>[]; complete: boolean };
+let chain: { offer: NameOffer | null; names: ReturnType<typeof owned>[]; complete: boolean };
 const estimateChi = jest.fn();
 const sendTransaction = jest.fn();
 const showToast = jest.fn();
@@ -45,7 +45,7 @@ const sent = () => sendTransaction.mock.calls.map(([{ contract, function: name, 
 
 beforeEach(() => {
   jest.clearAllMocks();
-  chain = { offer: { open: true, price: "5", days: 365, approved: "0" }, names: [], complete: true };
+  chain = { offer: { open: true, price: "5", days: 365, foreverPrice: "20", approved: "0" }, names: [], complete: true };
   mockSdk.nameOffer.mockImplementation(async () => chain.offer && { ...chain.offer });
   mockSdk.ownedNames.mockImplementation(async () => ({ names: [...chain.names], complete: chain.complete }));
   mockSdk.nameStanding.mockResolvedValue("free");
@@ -54,7 +54,8 @@ beforeEach(() => {
   estimateChi.mockResolvedValue({ estimated: 100, supply: 102 });
   sendTransaction.mockImplementation(async ({ function: name, kwargs }) => {
     if (name === "approve") chain.offer!.approved = kwargs.amount.__fixed__;
-    if (name === "mint_name") chain.names.push(owned({ name: kwargs.name, expires: null as never }));
+    if (name === "mint_name") chain.names.push(owned({ name: kwargs.name, expires: (kwargs.forever ? "forever" : null) as never }));
+    if (name === "renew_name") chain.names = [owned({ expires: (kwargs.forever ? "forever" : null) as never })];
     if (name === "set_primary_name") chain.names = chain.names.map((item) => ({ ...item, primary: true }));
     return FINAL;
   });
@@ -81,7 +82,7 @@ it("registers a free name: approval of the price, review, then waiting for its s
   expect(screen.getByText(/others can pay you without your address/)).toBeTruthy();
   // The keyboard would push the button out of sight below a picture.
   expect(screen.queryByText("No names yet")).toBeNull();
-  expect(screen.getByText(/5 XIAN for 365 days/)).toBeTruthy();
+  expect(screen.getByText(/5 XIAN for 1 year or 20 XIAN forever/)).toBeTruthy();
   await lookUp(screen, " Alice ");
   expect(await screen.findByText("This name is free")).toBeTruthy();
   expect(screen.getByText("42.5 XIAN")).toBeTruthy();
@@ -102,6 +103,89 @@ it("registers a free name: approval of the price, review, then waiting for its s
   expect(estimateChi).toHaveBeenCalledTimes(2);
 });
 
+it("registers a name forever, for its own price and with nothing to wait for", async () => {
+  chain.offer!.approved = "5";
+  const screen = await open();
+  await lookUp(screen, "alice");
+  expect(await screen.findByLabelText("Review")).toBeTruthy();
+  expect(screen.getByText(/Yours until/)).toBeTruthy();
+  const chosen = () => ["1 year", "Forever"].map((term) => screen.getByRole("button", { name: new RegExp(`^${term}`) }).props.accessibilityState.selected);
+  expect(chosen()).toEqual([true, false]);
+  await fireEvent.press(screen.getByText("Forever"));
+  expect(chosen()).toEqual([false, true]);
+  expect(screen.queryByText(/Yours until/)).toBeNull();
+  expect(screen.queryByText(/not deducted/)).toBeNull();
+  // The allowance is enough for a year only.
+  await fireEvent.press(screen.getByLabelText("Approve 20 XIAN"));
+  await fireEvent.press(await screen.findByLabelText("Register name"));
+  expect(await screen.findByText("Yours forever")).toBeTruthy();
+  expect(sent()).toEqual([{ ...nameCalls.approve("20"), chi: 102 }, { ...nameCalls.register("alice", "forever"), chi: 102 }]);
+  expect(screen.queryByText(/next block|Renew/)).toBeNull();
+  await fireEvent.press(screen.getByText("Use as my name"));
+  expect(await screen.findByLabelText("Use this name")).toBeTruthy();
+});
+
+it("makes a name of a period one forever, and lists it as such", async () => {
+  chain.names = [owned()];
+  const screen = await open();
+  await fireEvent.press(await screen.findByText("alice"));
+  await fireEvent.press(screen.getByText("Renew or keep forever"));
+  await fireEvent.press(screen.getByText("Forever"));
+  expect(screen.getByText(/not deducted/)).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText("Approve 20 XIAN"));
+  expect(await screen.findByText("Keep this name forever")).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText("Keep forever"));
+  expect(await screen.findByText("Yours forever")).toBeTruthy();
+  expect(sent()[1]).toEqual({ ...nameCalls.renew("alice", "forever"), chi: 102 });
+  await goBack();
+  expect(await screen.findByText("Get another name")).toBeTruthy();
+  expect(screen.getByText("Yours forever")).toBeTruthy();
+});
+
+it("compares the balance with the price of the choice", async () => {
+  chain.offer!.foreverPrice = "10000";
+  const screen = await open();
+  await lookUp(screen, "alice");
+  await fireEvent.press(await screen.findByText("Forever"));
+  await fireEvent.press(screen.getByLabelText("Approve 10,000 XIAN"));
+  await waitFor(() => expect(showToast).toHaveBeenLastCalledWith(expect.stringContaining("10,000 XIAN"), "danger"));
+  expect(sendTransaction).not.toHaveBeenCalled();
+});
+
+it("does not go on with an allowance for the cheaper choice", async () => {
+  sendTransaction.mockImplementationOnce(async () => {
+    chain.offer!.approved = "5";
+    return FINAL;
+  });
+  const screen = await open();
+  await lookUp(screen, "alice");
+  await fireEvent.press(await screen.findByText("Forever"));
+  await fireEvent.press(screen.getByLabelText("Approve 20 XIAN"));
+  expect(await screen.findByLabelText("Approve 20 XIAN")).toBeTruthy();
+  expect(estimateChi).toHaveBeenCalledTimes(1);
+});
+
+it("counts the fee on top of the price of the choice", async () => {
+  chain.offer = { ...chain.offer!, foreverPrice: "42", approved: "42" };
+  const screen = await open();
+  await lookUp(screen, "alice");
+  await fireEvent.press(await screen.findByText("Forever"));
+  await fireEvent.press(screen.getByLabelText("Review"));
+  await waitFor(() => expect(showToast).toHaveBeenLastCalledWith(expect.stringContaining("network fee"), "danger"));
+  expect(screen.queryByLabelText("Register name")).toBeNull();
+});
+
+it("offers no choice where names are sold for a period only", async () => {
+  chain.offer!.foreverPrice = null;
+  chain.names = [owned()];
+  const screen = await open();
+  expect(await screen.findByText(/5 XIAN for 1 year\./)).toBeTruthy();
+  await fireEvent.press(screen.getByText("alice"));
+  await fireEvent.press(screen.getByText("Renew"));
+  expect(screen.getByLabelText("Approve 5 XIAN")).toBeTruthy();
+  expect(screen.queryByText(/orever/)).toBeNull();
+});
+
 it("says why a name cannot be registered", async () => {
   const screen = await open();
   for (const [standing, reason] of [["taken", "somebody else"], ["contract", "contract"], ["invalid", "3 to 32"]] as const) {
@@ -118,7 +202,7 @@ it("offers nothing where no names are sold, and only looks up where registration
   expect(none.queryByLabelText("Look up")).toBeNull();
   await none.unmount();
 
-  chain.offer = { open: false, price: "5", days: 365, approved: "0" };
+  chain.offer = { open: false, price: "5", days: 365, foreverPrice: "20", approved: "0" };
   const screen = await open();
   expect(await screen.findByText(/does not register new names/)).toBeTruthy();
   await lookUp(screen, "carol");
@@ -152,7 +236,7 @@ it("does not ask for a transaction the balance cannot pay", async () => {
   expect(sendTransaction).not.toHaveBeenCalled();
   await screen.unmount();
 
-  chain.offer = { open: true, price: "42", days: 365, approved: "42" };
+  chain.offer = { open: true, price: "42", days: 365, foreverPrice: "20", approved: "42" };
   const again = await open();
   await lookUp(again, "alice");
   await fireEvent.press(await again.findByLabelText("Review"));
@@ -164,14 +248,15 @@ it("goes back step by step, and not while a transaction is on its way", async ()
   chain.names = [owned()];
   const screen = await open();
   await fireEvent.press(await screen.findByText("alice"));
-  await fireEvent.press(screen.getByText("Renew"));
+  await fireEvent.press(screen.getByText("Renew or keep forever"));
   // A renewal adds to the time that is left.
   expect(screen.getByText(/2028/)).toBeTruthy();
   expect(setOptions).toHaveBeenLastCalledWith({ title: "Renew" });
   chain.offer!.approved = "5";
   sendTransaction.mockResolvedValueOnce({ submitted: true, admission: "rejected", finalized: false, txHash: "BB" });
   await fireEvent.press(screen.getByLabelText("Approve 5 XIAN"));
-  expect(await screen.findByText("365 days")).toBeTruthy();
+  expect(await screen.findByText("Renew this name")).toBeTruthy();
+  expect(screen.getByText("1 year")).toBeTruthy();
   expect(notifyActivityChanged).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByLabelText("Cancel"));
   expect(await screen.findByText(/Step 2 of 2/)).toBeTruthy();
@@ -252,8 +337,8 @@ it("warns before a name expires, and puts the renewal first", async () => {
   const screen = await open();
   await fireEvent.press(await screen.findByText("Expires soon"));
   expect(screen.getByText(/others can register it/)).toBeTruthy();
-  const rows = screen.getAllByText(/^(Renew|Picture|Use as my name)$/).map((row) => row.props.children);
-  expect(rows).toEqual(["Renew", "Use as my name", "Picture"]);
+  const rows = screen.getAllByText(/^(Renew or keep forever|Picture|Use as my name)$/).map((row) => row.props.children);
+  expect(rows).toEqual(["Renew or keep forever", "Use as my name", "Picture"]);
 });
 
 it("asks for collection and token right away when it finds no NFT", async () => {
@@ -284,7 +369,7 @@ it("starts over when the account changes, and drops what was asked for the one b
 
 it("shows the new price when it rose during the approval", async () => {
   sendTransaction.mockImplementationOnce(async () => {
-    chain.offer = { open: true, price: "6", days: 365, approved: "5" };
+    chain.offer = { open: true, price: "6", days: 365, foreverPrice: "20", approved: "5" };
     return FINAL;
   });
   const screen = await open();
@@ -303,7 +388,7 @@ it("counts the price only against what costs it", async () => {
   await fireEvent.press(screen.getByText("Use as my name"));
   expect(await screen.findByLabelText("Use this name")).toBeTruthy();
   await fireEvent.press(screen.getByLabelText("Cancel"));
-  await fireEvent.press(await screen.findByText("Renew"));
+  await fireEvent.press(await screen.findByText("Renew or keep forever"));
   await fireEvent.press(await screen.findByLabelText("Approve 5 XIAN"));
   await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.stringContaining("network fee"), "danger"));
   expect(sent()).toEqual([{ ...nameCalls.approve("5"), chi: 102 }]);
