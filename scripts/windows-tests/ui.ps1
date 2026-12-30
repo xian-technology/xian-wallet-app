@@ -30,7 +30,7 @@ function Find-WalletControl([string]$Label, [string]$Kind='') {
             $controls = $root.FindAll($scope::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
             $items = @($controls | Where-Object {
                 (!$Kind -or $_.Current.ControlType.ProgrammaticName -eq "ControlType.$Kind") -and
-                    $_.Current.Name.IndexOf($Label, [StringComparison]::OrdinalIgnoreCase) -ge 0
+                    ([string]$_.Current.Name).IndexOf($Label, [StringComparison]::OrdinalIgnoreCase) -ge 0
             })
             if ($items.Count) { return $items[-1] }
         } catch [System.Windows.Automation.ElementNotAvailableException] {
