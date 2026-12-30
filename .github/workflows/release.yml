@@ -27,7 +27,7 @@ jobs:
 
       - name: Check the release
         id: notes
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         uses: xian-technology/xian-meta/.github/actions/check-release@62252d917dbbaecee275061d1ec4d4b1f745a5c4 # main
         with:
           file: xian-wallet-app/CHANGELOG.md
@@ -36,7 +36,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ github.repository_owner }}/xian-js
-          ref: 8ac99f989731be62e68141001c451d3f44fb9ee3
+          ref: &sdk-ref 8ac99f989731be62e68141001c451d3f44fb9ee3
           path: xian-js
 
       - name: Check out xian-contracting
@@ -79,7 +79,11 @@ jobs:
           const appJson = JSON.parse(fs.readFileSync("app.json", "utf8")).expo;
           const androidGradle = fs.readFileSync("android/app/build.gradle", "utf8");
           const iosInfo = fs.readFileSync("ios/XianWallet/Info.plist", "utf8");
+          const cargo = fs.readFileSync("src-tauri/Cargo.toml", "utf8");
           const failures = [];
+          if (cargo.match(/^version = "([^"]+)"/m)?.[1] !== expected) {
+            failures.push("src-tauri/Cargo.toml version");
+          }
 
           if (packageJson.version !== expected) {
             failures.push(`package.json version ${packageJson.version}`);
@@ -149,7 +153,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ github.repository_owner }}/xian-js
-          ref: 8ac99f989731be62e68141001c451d3f44fb9ee3
+          ref: *sdk-ref
           path: xian-js
 
       - name: Set up Java
@@ -223,13 +227,22 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  github-release:
-    if: github.ref_type == 'tag'
-    needs: [build, sign]
+  desktop:
+    uses: ./.github/workflows/desktop.yml
+    with:
+      sdk-ref: *sdk-ref
+
+  assemble:
+    needs: [build, sign, desktop]
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
+      - name: Check out packaging script
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
       - name: Download validated release artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
@@ -242,15 +255,54 @@ jobs:
           name: signed-apk
           path: release-dist
 
+      - name: Download the tested desktop packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: xian-desktop-*
+          path: desktop
+
+      - name: Check all four packages and give them stable download names
+        run: node scripts/pack-desktop.cjs desktop release-dist
+
       - name: Write checksums
         working-directory: release-dist
         run: |
+          version="$(jq -er .version package.json)"
+          test -s "xian-wallet-app-${version}.apk"
           sha256sum -- * > ../SHA256SUMS
           mv ../SHA256SUMS .
+
+      - name: Upload the complete release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: wallet-release
+          path: release-dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  github-release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [build, assemble]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the complete release
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: wallet-release
+          path: release-dist
+
+      - name: Verify the release files
+        working-directory: release-dist
+        run: sha256sum --check --strict SHA256SUMS
 
       - name: Create GitHub release
         uses: xian-technology/xian-meta/.github/actions/github-release@62252d917dbbaecee275061d1ec4d4b1f745a5c4 # main
         with:
           name: xian-wallet-app
-          notes: ${{ needs.build.outputs.notes }}
+          notes: |
+            **Desktop signing notice** — The Windows installer is unsigned. The macOS app has an ad hoc signature and is not notarized. Windows or macOS may warn you or block installation. Linux packages are unsigned. Compare the file's SHA-256 with `SHA256SUMS` before installing. [Installation guide](https://docs.xian.technology/tools/xian-wallet-app.html#install-or-build)
+
+            ${{ needs.build.outputs.notes }}
           files: release-dist/*

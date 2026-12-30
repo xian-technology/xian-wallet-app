@@ -29,24 +29,25 @@ jobs:
           version: 1.7.12
           pyflakes: false
 
+      - name: Test desktop packaging
+        run: node --test scripts/pack-desktop.test.cjs
+
       - name: Test APK signing
         run: scripts/sign-apk.test.sh
 
   validate:
     runs-on: ubuntu-latest
     steps:
-      - &wallet
-        name: Checkout xian-wallet-app
+      - name: Checkout xian-wallet-app
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           path: xian-wallet-app
 
-      - &sdk
-        name: Checkout xian-js
+      - name: Checkout xian-js
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ github.repository_owner }}/xian-js
-          ref: 8ac99f989731be62e68141001c451d3f44fb9ee3
+          ref: &sdk-ref 8ac99f989731be62e68141001c451d3f44fb9ee3
           path: xian-js
 
       - name: Checkout xian-contracting
@@ -71,8 +72,7 @@ jobs:
       - name: Report resolved sibling SHAs
         run: python3 xian-meta/scripts/report_workspace_shas.py --workspace-root .
 
-      - &node
-        name: Set up Node.js
+      - name: Set up Node.js
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: "24.18.0"
@@ -81,15 +81,13 @@ jobs:
             xian-js/package-lock.json
             xian-wallet-app/package-lock.json
 
-      - &build-sdk
-        name: Install and build xian-js
+      - name: Install and build xian-js
         working-directory: xian-js
         run: |
           npm ci
           npm run build
 
-      - &install-wallet
-        name: Install xian-wallet-app
+      - name: Install xian-wallet-app
         working-directory: xian-wallet-app
         run: npm ci
 
@@ -110,95 +108,6 @@ jobs:
         run: npx --no-install expo export --platform android --output-dir dist-ci
 
   desktop:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26-intel, windows-latest, ubuntu-24.04]
-    runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - name: Support long native build paths
-        if: runner.os == 'Windows'
-        run: git config --global core.longpaths true
-
-      - *wallet
-      - *sdk
-      - *node
-      - *build-sdk
-      - *install-wallet
-
-      - name: Install Linux webview and bundling dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libxdo-dev libssl-dev
-
-      - name: Check that the affected D-Bus library stays out of the build
-        working-directory: xian-wallet-app/src-tauri
-        run: |
-          cargo tree --locked --prefix none > "$RUNNER_TEMP/desktop-dependencies.txt"
-          if grep -E '^zbus v5[.]' "$RUNNER_TEMP/desktop-dependencies.txt"; then
-            echo "Unexpected dependency on zbus 5 (RUSTSEC-2026-0724)"
-            exit 1
-          fi
-
-      - name: Build native desktop packages
-        if: runner.os != 'macOS'
-        working-directory: xian-wallet-app
-        run: npm run desktop:build -- -- --locked
-
-      - name: Build a universal macOS package
-        if: runner.os == 'macOS'
-        working-directory: xian-wallet-app
-        run: |
-          rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          log="$RUNNER_TEMP/mac-build.log"
-          if ! npm run desktop:build -- --target universal-apple-darwin -- --locked 2>&1 | tee "$log"; then
-            grep -Fq 'hdiutil: create failed - Resource busy' "$log" || exit 1
-            echo "Disk image creation was busy. Retrying once with the compiled app."
-            sleep 15
-            npx --no-install tauri bundle --target universal-apple-darwin --bundles app dmg
-          fi
-
-      - name: Verify both Mac architectures, app signature and disk image
-        if: runner.os == 'macOS'
-        working-directory: xian-wallet-app/src-tauri/target/universal-apple-darwin/release/bundle
-        run: |
-          for arch in arm64 x86_64; do
-            lipo macos/*.app/Contents/MacOS/xian-wallet -verify_arch "$arch"
-          done
-          codesign --verify --deep --strict macos/*.app
-          hdiutil verify dmg/*.dmg
-
-      - name: Test native commands
-        working-directory: xian-wallet-app
-        run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml
-
-      - name: Install and exercise the wallet on the Windows desktop
-        if: runner.os == 'Windows'
-        working-directory: xian-wallet-app
-        shell: powershell
-        timeout-minutes: 5
-        run: |
-          ./scripts/windows-tests/offline.ps1
-          node scripts/windows-tests/online.cjs
-
-      - name: Exercise the packaged UI in Chromium and WebKit
-        if: runner.os == 'Linux'
-        working-directory: xian-wallet-app
-        run: |
-          npx --no-install playwright install --with-deps chromium webkit
-          npm run desktop:test
-
-      - name: Save desktop packages for testing
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: xian-desktop-${{ runner.os }}
-          if-no-files-found: error
-          path: |
-            xian-wallet-app/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
-            xian-wallet-app/src-tauri/target/release/bundle/nsis/*.exe
-            xian-wallet-app/src-tauri/target/release/bundle/deb/*.deb
-            xian-wallet-app/src-tauri/target/release/bundle/appimage/*.AppImage
+    uses: ./.github/workflows/desktop.yml
+    with:
+      sdk-ref: *sdk-ref

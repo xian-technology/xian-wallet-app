@@ -5,6 +5,7 @@ Open follow-up items for `xian-wallet-app`:
 - decide where shared wallet-core logic should live before unifying mobile and
   browser wallet signing behavior
 - expand network preset handling after future public network manifests exist
+- add Windows publisher signing and macOS Developer ID signing and notarization
 - sign releases for iOS once its distribution channel is chosen; CI signs the
   Android APK
 - keep WalletConnect approval prompts aligned with the browser wallet provider

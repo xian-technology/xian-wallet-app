@@ -89,8 +89,10 @@ assets in `dist/`. The wallet needs the native host for storage and file dialogs
 By default, Tauri writes packages under `src-tauri/target/release/bundle/`.
 The targets are an NSIS installer for Windows, an app and DMG for macOS,
 and a Debian package and AppImage for Linux.
-The macOS build uses an ad hoc signature for local testing. For public
-distribution, use a Developer ID signing identity and notarize the app.
+The Windows installer and Linux packages are unsigned. The macOS build uses
+an ad hoc signature and is not notarized. Windows or macOS may warn you or
+block installation. Check the file against the release’s `SHA256SUMS` before
+installing. The checksums verify the download, not the publisher’s identity.
 
 ### Android and iOS
 
@@ -246,11 +248,12 @@ Automation. It checks creation, lock and restart, clipboard, native backup
 dialogs, restore and removal. It then imports a public test account and
 checks the reviewed transfer against the transaction received by a simulated
 node on loopback. These tests take over the keyboard and clipboard and run
-only on disposable hosted runners.
+only on disposable hosted runners. Validation and releases both call
+`.github/workflows/desktop.yml` to build and test the same package formats.
 
 Also check opening links and native dialogs on each target system with a
-disposable wallet. Public distribution requires separate signing and release
-checks, including macOS notarization.
+disposable wallet. Publisher signing for Windows and Developer ID signing
+and notarization for macOS are still pending.
 
 CI and release builds fail on an npm advisory of any severity, development
 dependencies included.
@@ -268,10 +271,16 @@ finalization. For anything visible, also run the app on a device or emulator.
 
 `CHANGELOG.md` sets the next version and becomes the release notes. Pushing a
 `vX.Y.Z` tag runs the release workflow. It checks that `package.json`,
-`app.json` and the native version metadata match the tag, exports the Android
-bundle, builds and signs the APK, and creates the GitHub Release with checksummed
-artifacts. Running the workflow by hand is a rehearsal that publishes nothing.
-Build outputs are not committed.
+`app.json` and the native version metadata match the tag. Bump the Android
+version code and iOS build number together. Keep the Rust crate version in
+`src-tauri/Cargo.toml` and `Cargo.lock` in sync with `package.json`.
+
+Each release contains the signed APK, Android export, metadata, Windows x64
+installer, universal macOS DMG, Linux x64 AppImage and Debian package.
+The assembly job checks all four desktop files against the expected version,
+architecture and runner before generating `SHA256SUMS`. Only the final tag
+job can publish. Running the workflow by hand builds the same `wallet-release`
+artifact for review without publishing it. Build outputs stay out of Git.
 
 Every APK must be signed with the same release key, or Android refuses it as an
 update. The workflow takes the key from the repository secrets
