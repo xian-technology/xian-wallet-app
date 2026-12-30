@@ -25,6 +25,8 @@ jest.mock("react-native-safe-area-context", () => jest.requireActual("react-nati
 jest.mock("react-native-qrcode-svg", () => () => null);
 jest.mock("@xian-tech/provider", () => ({}), { virtual: true });
 jest.mock("../lib/walletconnect", () => ({ watchWalletConnectLinks: () => () => undefined, endOrphanedSessions: async () => undefined }));
+// Its page is made by the app build.
+jest.mock("../private/PrivateEngine", () => ({ PrivateEngine: () => null }));
 jest.mock("../components/AppRequests", () => ({ AppRequests: () => null }));
 jest.mock("../lib/crypto-polyfill");
 const mockSaved: string[] = [];
