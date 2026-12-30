@@ -3,11 +3,12 @@ import "./src/lib/crypto-polyfill";
 
 import React, { useEffect } from "react";
 import { useStorageFailure } from "./src/lib/storage-health";
-import { Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 import { useFonts } from "expo-font";
 import { StatusBar } from "expo-status-bar";
 import { DarkTheme, DefaultTheme, NavigationContainer, type Theme } from "@react-navigation/native";
-import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { HeaderBackButton } from "@react-navigation/elements";
+import { createNativeStackNavigator, type NativeStackHeaderBackProps } from "@react-navigation/native-stack";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
 
@@ -56,6 +57,17 @@ import { fontAssets } from "./src/theme/typography";
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<HomeTabParamList>();
+
+// A font glyph follows the theme even on WebKit builds that ignore image tint.
+function DesktopBackButton(props: NativeStackHeaderBackProps) {
+  if (!props.canGoBack) return null;
+  return (
+    <HeaderBackButton
+      {...props}
+      backImage={({ tintColor }) => <Icon name="arrow-left" size={22} color={tintColor} style={{ margin: 4 }} />}
+    />
+  );
+}
 
 const SendPage = needsReadyAccount(SendScreen);
 const SwapPage = needsReadyAccount(TradeScreen);
@@ -144,6 +156,7 @@ function AppNavigator() {
       screenOptions={{
         headerShadowVisible: false,
         headerBackButtonDisplayMode: "minimal",
+        headerLeft: Platform.OS === "web" ? DesktopBackButton : undefined,
         headerTitleAlign: "center",
         headerStyle: { backgroundColor: colors.bg },
         headerTintColor: colors.ink,

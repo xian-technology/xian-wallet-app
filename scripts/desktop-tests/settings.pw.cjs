@@ -36,14 +36,32 @@ async function openSettings(desktop, page) {
   await click(page, "Settings");
 }
 
+// Some Linux WebKit builds ignore the SVG tint on the default back button.
+async function backArrowIsVisibleInDarkMode(back) {
+  const png = await back.screenshot({ style: "a * { filter: none !important }" });
+  return back.evaluate(async (_, data) => {
+    const image = new Image();
+    image.src = "data:image/png;base64," + data;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, image.width, image.height).data;
+    // Sample green in the corner and look for the light arrow on the dark header.
+    return pixels[1] < 80 && pixels.some((value, i) => i % 4 === 1 && value > 160);
+  }, png.toString("base64"));
+}
+
 test("changing appearance, currency and lock interval persists across restart", async ({ desktop, page }) => {
   await openSettings(desktop, page);
   await click(page, "Appearance");
   await click(page, "Dark");
   await expect.poll(() => prefs(desktop).theme).toBe("dark");
+  const back = page.getByRole("link", { name: /back/i }).first();
+  expect(await backArrowIsVisibleInDarkMode(back)).toBe(true);
   await page.getByRole("switch", { name: "Actions at the bottom" }).click();
   await expect.poll(() => prefs(desktop).quickActionsPosition).toBe("bottom");
-  await page.getByRole("link", { name: /back/i }).first().click();
+  await back.click();
   await click(page, "Currency");
   await click(page, "EUR");
   await expect.poll(() => prefs(desktop).fiatCurrency).toBe("EUR");
