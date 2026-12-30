@@ -1,0 +1,34 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Xian Wallet",
+  "identifier": "org.xian.wallet.desktop",
+  "version": "../package.json",
+  "build": {
+    "beforeBuildCommand": "npm run desktop:export",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [{
+      "create": false,
+      "label": "main",
+      "title": "Xian Wallet",
+      "width": 420,
+      "height": 780,
+      "minWidth": 360,
+      "minHeight": 480,
+      "center": true,
+      "devtools": false,
+      "dragDropEnabled": false
+    }]
+  },
+  "plugins": { "deep-link": { "desktop": { "schemes": ["xianwallet"] } } },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg", "nsis", "deb", "appimage"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "category": "Finance",
+    "shortDescription": "Xian desktop wallet",
+    "macOS": { "minimumSystemVersion": "14.0" },
+    "windows": { "nsis": { "installMode": "currentUser" } }
+  }
+}
