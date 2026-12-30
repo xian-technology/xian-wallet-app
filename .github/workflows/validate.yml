@@ -160,7 +160,9 @@ jobs:
         if: runner.os == 'macOS'
         working-directory: xian-wallet-mobile/src-tauri/target/universal-apple-darwin/release/bundle
         run: |
-          lipo -verify_arch arm64 x86_64 macos/*.app/Contents/MacOS/xian-wallet
+          for arch in arm64 x86_64; do
+            lipo macos/*.app/Contents/MacOS/xian-wallet -verify_arch "$arch"
+          done
           codesign --verify --deep --strict macos/*.app
           hdiutil verify dmg/*.dmg
 
