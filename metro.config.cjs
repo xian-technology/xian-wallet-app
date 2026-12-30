@@ -20,8 +20,20 @@ config.resolver.nodeModulesPaths = [
 ];
 config.resolver.unstable_enableSymlinks = true;
 
+// Only app-owned imports can reach wallet storage. WalletConnect owns a separate store.
+const desktopModules = new Map([
+  ["expo-secure-store", "secure-store"],
+  ["expo-clipboard", "clipboard"],
+  ["@react-native-async-storage/async-storage", "storage"],
+]);
+
 const defaultResolveRequest = config.resolver.resolveRequest;
 config.resolver.resolveRequest = (context, moduleName, platform) => {
+  if (platform === "web") {
+    const local = context.originModulePath.startsWith(path.join(projectRoot, "src") + path.sep);
+    const adapter = moduleName === "fontfaceobserver" ? "font-observer" : local && desktopModules.get(moduleName);
+    if (adapter) return { type: "sourceFile", filePath: path.join(projectRoot, "src/desktop", adapter + ".ts") };
+  }
   if (moduleName === "@xian-tech/compiler") {
     return {
       type: "sourceFile",

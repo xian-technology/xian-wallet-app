@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { AppDialog } from "../components/AppDialog";
 import { Button } from "../components/Button";
 import { FoundTokens } from "../components/FoundTokens";
@@ -77,6 +77,7 @@ export function ManageAssetsScreen() {
     );
   };
 
+  const moveHint = Platform.OS === "web" ? "Use the arrows to move an asset." : "Drag an asset by its handle to move it.";
   return (
     <Screen scrollEnabled={!dragging}>
       <View style={styles.add}>
@@ -96,7 +97,7 @@ export function ManageAssetsScreen() {
           onDragging={setDragging}
         />
       </View>
-      <Txt kind="note" tone="muted">Drag an asset by its handle to move it. The switch shows or hides it on this network.</Txt>
+      <Txt kind="note" tone="muted">{`${moveHint} The switch shows or hides it on this network.`}</Txt>
       <AppDialog
         visible={track.missing != null}
         title="Not on this network"

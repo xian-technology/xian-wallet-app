@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Animated, PanResponder, View } from "react-native";
+import { Animated, PanResponder, Platform, View } from "react-native";
 import { selectionTap } from "../lib/haptics";
 import { useColors } from "../theme";
+import { IconButton } from "./Button";
 import { Icon } from "./Icon";
 import { EASE, motionTime } from "./motion";
 
@@ -48,6 +49,7 @@ export function ReorderList<T>({ items, keyOf, nameOf, renderItem, onReorder, on
           shift={shiftWhileDragging(index, drag)}
           held={drag?.from === index}
           first={index === 0}
+          last={index === items.length - 1}
           onDrag={(rows) => {
             const to = Math.max(0, Math.min(items.length - 1, index + rows));
             setDrag((current) => (current?.from === index && current.to === to ? current : { from: index, to }));
@@ -72,13 +74,14 @@ interface DragRowProps {
   shift: -1 | 0 | 1;
   held: boolean;
   first: boolean;
+  last: boolean;
   onDrag: (rows: number) => void;
   onDrop: (rows: number) => void;
   onStep: (rows: number) => void;
   children: React.ReactNode;
 }
 
-function DragRow({ name, shift, held, first, children, ...handlers }: DragRowProps) {
+function DragRow({ name, shift, held, first, last, children, ...handlers }: DragRowProps) {
   const colors = useColors();
   const y = useRef(new Animated.Value(0)).current;
   // The responder is made once; the handlers it calls are the latest ones.
@@ -126,17 +129,24 @@ function DragRow({ name, shift, held, first, children, ...handlers }: DragRowPro
         transform: [{ translateY: y }]
       }}
     >
-      <View
-        {...responder.panHandlers}
-        accessible
-        accessibilityRole="adjustable"
-        accessibilityLabel={`Position of ${name}`}
-        accessibilityActions={[{ name: "increment", label: "Move up" }, { name: "decrement", label: "Move down" }]}
-        onAccessibilityAction={({ nativeEvent }) => latest.current.onStep(nativeEvent.actionName === "increment" ? -1 : 1)}
-        style={{ width: 40, height: ROW_HEIGHT, alignItems: "center", justifyContent: "center" }}
-      >
-        <Icon name="menu" size={17} color={colors.muted} />
-      </View>
+      {Platform.OS === "web" ? (
+        <>
+          <IconButton icon="chevron-up" label={`Move ${name} up`} disabled={first} onPress={() => handlers.onStep(-1)} />
+          <IconButton icon="chevron-down" label={`Move ${name} down`} disabled={last} onPress={() => handlers.onStep(1)} />
+        </>
+      ) : (
+        <View
+          {...responder.panHandlers}
+          accessible
+          accessibilityRole="adjustable"
+          accessibilityLabel={`Position of ${name}`}
+          accessibilityActions={[{ name: "increment", label: "Move up" }, { name: "decrement", label: "Move down" }]}
+          onAccessibilityAction={({ nativeEvent }) => latest.current.onStep(nativeEvent.actionName === "increment" ? -1 : 1)}
+          style={{ width: 40, height: ROW_HEIGHT, alignItems: "center", justifyContent: "center" }}
+        >
+          <Icon name="menu" size={17} color={colors.muted} />
+        </View>
+      )}
       <View style={{ flex: 1 }}>{children}</View>
     </Animated.View>
   );

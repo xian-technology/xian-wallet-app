@@ -1,0 +1,13 @@
+{
+  "identifier": "wallet",
+  "description": "Only bundled wallet code in the main window can use these commands.",
+  "windows": ["main"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "deep-link:allow-get-current",
+    "allow-vault-read", "allow-vault-write", "allow-vault-remove",
+    "allow-pick-wallet-file", "allow-choose-wallet-export", "allow-save-wallet-file",
+    "allow-copy-wallet-text", "allow-paste-wallet-text", "allow-open-external"
+  ]
+}

@@ -8,12 +8,21 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Added
 
+- **Use Xian Wallet on Windows, macOS and Linux.** The desktop app uses the same
+  screens as the phone app. To bring your accounts over, save an encrypted backup
+  on your phone and open it on the computer with its backup password. The Mac
+  test package from CI supports both Apple Silicon and Intel.
 - **A name can be yours forever.** When you get or renew a name, you choose between 1 year and
   forever, where the network offers it. A name forever is paid once and has nothing to renew.
 - **Xian Names is under Apps**, where you find, buy and auction names on `names.xian.technology`.
 
 ### Fixed
 
+- **Desktop focus follows the shape of the controls.** Passwords have one
+  focus border around the whole field. Long pages have a slim scrollbar, and
+  the background logo no longer makes a short lock screen scroll.
+- **Screen readers identify the desktop wallet by name.** The window keeps the
+  title Xian Wallet and decorative icons stay out of button and tab names.
 - **The wallet notices when its network is gone.** After the first answer it took a node for
   reachable until the app was closed, so Home never said that the network cannot be reached.
 - **An old private key leads to its new keys right after the import**, as a recovery phrase does.

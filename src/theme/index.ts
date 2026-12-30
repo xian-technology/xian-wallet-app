@@ -1,4 +1,6 @@
-import { Appearance, StyleSheet, useColorScheme } from "react-native";
+import { StyleSheet } from "react-native";
+import { useScheme } from "./appearance";
+export { applyTheme, useScheme } from "./appearance";
 import { palettes, type Colors } from "./palette";
 
 export { INK, PAPER, type Colors } from "./palette";
@@ -10,15 +12,6 @@ type Scheme = keyof typeof palettes;
 
 export const RADIUS = 14;
 export const GUTTER = 18;
-
-/** Every colour in the app, the system's dialogs and the keyboard follow this. */
-export function applyTheme(theme: Theme): void {
-  Appearance.setColorScheme(theme === "system" ? "unspecified" : theme);
-}
-
-export function useScheme(): Scheme {
-  return useColorScheme() === "dark" ? "dark" : "light";
-}
 
 export function useColors(): Colors {
   return palettes[useScheme()];

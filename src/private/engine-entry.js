@@ -7,12 +7,8 @@ import wasm from "@xian-tech/client/matrict/prover.wasm";
 let prover;
 let incoming = null;
 let running = false;
-const send = (value) => {
-  const json = JSON.stringify(value);
-  if (globalThis.ReactNativeWebView)
-    globalThis.ReactNativeWebView.postMessage(json);
-  else globalThis.parent.postMessage(json, "*");
-};
+let channel = globalThis.ReactNativeWebView;
+const send = (value) => channel.postMessage(JSON.stringify(value));
 const CHUNK = 32768;
 async function execute(id, source) {
   try {
@@ -52,10 +48,14 @@ globalThis.xianPrivateChunk = (id, part, end) => {
     void execute(id, source);
   }
 };
-if (!globalThis.ReactNativeWebView)
-  globalThis.addEventListener("message", (event) => {
-    if (event.source !== globalThis.parent || !Array.isArray(event.data))
-      return;
-    globalThis.xianPrivateChunk(...event.data);
-  });
+if (!channel) {
+  // Desktop hands the parent a fresh port. Nothing sensitive uses window messages.
+  const { port1, port2 } = new MessageChannel();
+  channel = port1;
+  port1.onmessage = ({ data }) => {
+    if (Array.isArray(data) && data.length === 3)
+      globalThis.xianPrivateChunk(...data);
+  };
+  globalThis.parent.postMessage("xian-private-engine", "*", [port2]);
+}
 send({ ready: true });

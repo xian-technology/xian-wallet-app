@@ -3,10 +3,10 @@
 [![CI](https://github.com/xian-technology/xian-wallet-mobile/actions/workflows/validate.yml/badge.svg)](https://github.com/xian-technology/xian-wallet-mobile/actions/workflows/validate.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-`xian-wallet-mobile` is the Xian wallet for phones. It is an Expo and React Native
-app, built for Android first with iOS supported. People use it to hold accounts,
-send, receive and swap tokens, and approve what websites ask for through
-WalletConnect.
+`xian-wallet-mobile` is the Xian wallet for Android, iOS, Windows, macOS and Linux.
+The Expo app and the [Tauri 2 desktop app](#desktop) share the same React Native
+screens, wallet controller and Xian SDK. Use them to hold accounts, send, receive
+and swap tokens, and approve requests from websites through WalletConnect.
 
 The [user guide](https://docs.xian.technology/tools/xian-wallet-mobile) explains
 the app screen by screen. The other wallets are
@@ -17,10 +17,11 @@ the app screen by screen. The other wallets are
 
 ```mermaid
 flowchart LR
-  App["Expo app"] --> Screens["Wallet screens"]
+  App["Android and iOS"] --> Screens["Wallet screens"]
+  Desktop["Tauri + React Native Web"] --> Screens
   Screens --> Controller["Wallet controller"]
-  Controller --> AsyncStorage["Encrypted wallet state"]
-  Controller --> SecureStore["Unlocked session"]
+  Controller --> Storage["Local wallet state"]
+  Controller --> Session["Unlocked session"]
   Controller --> Client["@xian-tech/client"]
   Client --> Node["Xian node"]
   Controller --> NetworkPresets["Network presets"]
@@ -33,7 +34,7 @@ flowchart LR
 | Task | Screen | Notes |
 | --- | --- | --- |
 | Create or restore a wallet | `Setup` | from a new or existing recovery phrase, a private key or an encrypted backup |
-| Lock and unlock | `Lock` | password, or biometrics with password fallback; locks itself after the time in **Settings → Auto-lock** (5 minutes unless changed, or never) |
+| Lock and unlock | `Lock` | password on all platforms, optional biometrics on phones. **Settings → Auto-lock** defaults to 5 minutes |
 | Receive | `Receive` | address and QR code, checked against the network's account policy |
 | Send, also to names | `Send` | estimates chi, sends, refreshes balances |
 | Swap tokens | `Trade` | uses the DEX contract `con_dex`, with slippage and deadline; asks to approve the token first when needed |
@@ -53,17 +54,50 @@ flowchart LR
 To use the wallet on Android, install the APK from the
 [latest release](https://github.com/xian-technology/xian-wallet-mobile/releases).
 
-To build it, you need Node.js and a sibling checkout of
-[`xian-js`](https://github.com/xian-technology/xian-js). Android builds need Java 17
-and an Android SDK. iOS builds need Xcode, and the app runs on iOS 16.4 or later.
+For any platform, install Node.js and check out
+[`xian-js`](https://github.com/xian-technology/xian-js) beside this repository.
+Start in `xian-wallet-mobile` and build the SDK first.
 
 ```bash
 cd ../xian-js
-npm install
+npm ci
 npm run build
 
 cd ../xian-wallet-mobile
-npm install
+npm ci
+```
+
+### Desktop
+
+Install stable Rust with Cargo and the [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/)
+for the system you are building on.
+
+| Platform | Required tools |
+| --- | --- |
+| Windows | Microsoft C++ Build Tools with **Desktop development with C++**, the MSVC Rust toolchain and WebView2 |
+| macOS 14 or later | Xcode Command Line Tools (`xcode-select --install`) |
+| Linux | The development packages for your distribution, including WebKitGTK 4.1 and GTK 3 |
+
+```bash
+npm run desktop          # export the UI and run the native app
+npm run desktop:build    # build packages for the current system
+```
+
+Run `npm run desktop` again after editing the UI. Both commands bundle local files
+and work without a running Metro server. `npm run desktop:export` only prepares the
+assets in `dist/`. The wallet needs the native host for storage and file dialogs.
+By default, Tauri writes packages under `src-tauri/target/release/bundle/`.
+The targets are an NSIS installer for Windows, an app and DMG for macOS,
+and a Debian package and AppImage for Linux.
+The macOS build uses an ad hoc signature for local testing. For public
+distribution, use a Developer ID signing identity and notarize the app.
+
+### Android and iOS
+
+Android builds need Java 17 and an Android SDK. iOS builds need Xcode, and the
+app runs on iOS 16.4 or later.
+
+```bash
 npm run start            # Expo dev server
 npm run android          # build and run on a connected device or emulator
 npm run ios              # build and run on the iOS simulator
@@ -80,6 +114,7 @@ depends on the device:
 
 | Device | Host to use |
 | --- | --- |
+| Desktop running the node | `http://127.0.0.1:<port>` |
 | iOS simulator | `http://127.0.0.1:<port>` |
 | Android emulator | `http://10.0.2.2:<port>` |
 | Phone | the LAN address of your computer, such as `http://192.168.1.50:<port>` |
@@ -143,11 +178,11 @@ network with older rules, and files that hold only recovery keys, are left to th
 
 - **The wallet is a product, not an SDK example.** UX, recovery, secure storage and
   approval flows live here.
-- **Secrets stay encrypted on the device.** Mnemonics and private keys are encrypted
-  before they reach AsyncStorage. The short-lived unlocked record in
-  `expo-secure-store` contains only a version, public key, device-wrapped session
-  key and expiry. Raw keys exist only in process memory, and an invalid session
-  falls back to the locked state.
+- **Secrets stay encrypted on the device.** The controller encrypts mnemonics and
+  private keys before saving them. Phones use AsyncStorage and keep the session
+  key in `expo-secure-store`. On desktop the Rust host stores wallet data in the
+  app's data directory. The unlocked session lives only in memory. Restarting
+  the desktop wallet always requires the password.
 - **Password-protected storage.** Vaults and backups use AES-256-GCM with
   PBKDF2-SHA256 at 600,000 iterations. Readers accept 600,000 through 2,000,000 and
   check the encryption parameters before they derive a key.
@@ -163,6 +198,8 @@ network with older rules, and files that hold only recovery keys, are left to th
 ## Key Directories
 
 - `App.tsx`, `index.ts` — root component and Expo entrypoint
+- `src-tauri/` — desktop host, capabilities and packaging
+- `src/desktop/` and `.web.*` modules — desktop adapters for the shared app
 - `src/screens/` — one file per screen, with `settings/`, `names/` and `staking/`
 - `src/navigation/` — stack and tab navigators
 - `src/components/` — shared UI (`Screen`, `Card`, `Row`, `Button`, `Sheet`, …);
@@ -192,6 +229,28 @@ npm run typecheck
 npm run test
 npm run audit:dependencies
 ```
+
+For desktop, test the native commands and run the exported UI in Chromium and
+WebKit. Playwright supplies a simulated desktop host for these UI checks.
+
+```bash
+npm run desktop:export
+cargo test --locked --manifest-path src-tauri/Cargo.toml
+npx playwright install chromium webkit
+npm run desktop:test
+```
+
+CI builds packages for each operating system. On a fresh GitHub-hosted Windows
+runner, it installs the NSIS package and drives the app through Windows UI
+Automation. It checks creation, lock and restart, clipboard, native backup
+dialogs, restore and removal. It then imports a public test account and
+checks the reviewed transfer against the transaction received by a simulated
+node on loopback. These tests take over the keyboard and clipboard and run
+only on disposable hosted runners.
+
+Also check opening links and native dialogs on each target system with a
+disposable wallet. Public distribution requires separate signing and release
+checks, including macOS notarization.
 
 CI and release builds fail on an npm advisory of any severity, development
 dependencies included.

@@ -1,5 +1,5 @@
 import React from "react";
-import { Linking } from "react-native";
+import { Linking, Platform } from "react-native";
 import { fireEvent, render, waitFor } from "@testing-library/react-native";
 import * as Clipboard from "expo-clipboard";
 import * as Picker from "expo-document-picker";
@@ -131,7 +131,10 @@ describe("the settings root", () => {
     const screen = await render(<SettingsScreen navigation={nav} route={route()} />);
     const toggle = await screen.findByLabelText("Face ID unlock");
     await fireEvent(toggle, "valueChange", true);
-    await waitFor(() => expect(screen.getByLabelText("Face ID unlock").props.value).toBe(true));
+    await waitFor(() => {
+      const { value, on } = screen.getByLabelText("Face ID unlock").props;
+      expect(value ?? on).toBe(true);
+    });
     expect(controller.enableBiometricUnlock).toHaveBeenCalledTimes(1);
     await fireEvent(screen.getByLabelText("Face ID unlock"), "valueChange", false);
     await waitFor(() => expect(controller.disableBiometricUnlock).toHaveBeenCalledTimes(1));
@@ -141,7 +144,8 @@ describe("the settings root", () => {
     mockBiometrics.mockResolvedValue({ available: false, enrolled: false, label: "Face ID", reason: "Set up Face ID first." });
     const screen = await render(<SettingsScreen navigation={nav} route={route()} />);
     expect(await screen.findByText("Set up Face ID first.")).toBeTruthy();
-    expect(screen.getByLabelText("Face ID unlock").props.disabled).toBe(true);
+    const { disabled, enabled } = screen.getByLabelText("Face ID unlock").props;
+    expect(disabled === true || enabled === false).toBe(true);
   });
 
   it("locks the wallet", async () => {
@@ -377,6 +381,7 @@ describe("networks", () => {
 
 it("changes the look at once", async () => {
   const screen = await render(<AppearanceScreen />);
+  expect(screen.getByText(/within reach of your thumb/)).toBeTruthy();
   await fireEvent.press(screen.getByText("Dark"));
   await fireEvent(screen.getByLabelText("Actions at the bottom"), "valueChange", true);
   await fireEvent(screen.getByLabelText("Action labels"), "valueChange", false);
@@ -411,4 +416,15 @@ it("reminds of an unsaved phrase before the wallet is removed", async () => {
   await fireEvent.press(screen.getByText("Remove wallet"));
   await waitFor(() => expect(controller.removeWallet).toHaveBeenCalledTimes(1));
   expect(mockEndSessions).toHaveBeenCalledTimes(1);
+});
+
+it("warns that disabling desktop inactivity locking only lasts for this session", async () => {
+  const os = Platform.OS;
+  try {
+    Platform.OS = "web";
+    wallet({}, { autoLockMinutes: null });
+    const screen = await render(<AutoLockScreen />);
+    expect(screen.queryByText(/phone/)).toBeNull();
+    expect(screen.getByText(/starts locked/)).toBeTruthy();
+  } finally { Platform.OS = os; }
 });

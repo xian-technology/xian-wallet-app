@@ -1,9 +1,9 @@
 # Architecture
 
-`xian-wallet-mobile` is an Expo / React Native wallet product. It stores
-encrypted wallet state locally, signs transactions on-device, reads Xian nodes
-through `@xian-tech/client`, and handles mobile-only flows such as secure
-store, biometrics, QR scanning, sharing, and WalletConnect sessions.
+The phone and desktop wallet share screens, account handling, transaction review,
+on-device signing and WalletConnect policy. Expo runs the app on Android and iOS.
+Tauri 2 loads the React Native Web export in the system webview on Windows,
+macOS and Linux.
 
 ## Components
 
@@ -16,7 +16,7 @@ store, biometrics, QR scanning, sharing, and WalletConnect sessions.
   unlocking, network switching, balances, and submissions.
 - `src/lib/wallet-context.tsx`: React context wrapper around the controller.
 - `src/lib/storage.ts`, `src/lib/preferences.ts`: local persistence helpers.
-- `src/lib/rpc-client.ts`: mobile wrapper around `@xian-tech/client`.
+- `src/lib/rpc-client.ts`: wallet wrapper around `@xian-tech/client`.
 - `src/lib/network-client.ts`: immutable per-network client ownership shared by
   screens and WalletConnect, preserving the SDK's automatic nonce lifecycle.
 - `src/lib/transaction-review.ts`: reviewed account/network binding and stale
@@ -34,8 +34,12 @@ store, biometrics, QR scanning, sharing, and WalletConnect sessions.
 flowchart LR
   User["Wallet user"] --> Screens["React Native screens"]
   Screens --> Controller["Wallet controller"]
-  Controller --> Storage["Encrypted AsyncStorage state"]
-  Controller --> SecureStore["Unlocked session material"]
+  Controller --> Storage["Wallet state"]
+  Storage --> Mobile["Phone · AsyncStorage"]
+  Storage --> Desktop["Desktop · Rust file storage"]
+  Controller --> Session["Session key"]
+  Session --> SecureStore["Phone · SecureStore"]
+  Session --> Memory["Desktop · memory only"]
   Controller --> Client["@xian-tech/client"]
   Client --> Node["Xian RPC node"]
   Dapp["WalletConnect dapp"] --> WC["WalletConnect session"]
@@ -45,15 +49,25 @@ flowchart LR
 ## Dependency Direction
 
 - SDK wire formats and RPC behavior come from the sibling `xian-js` workspace.
-- Mobile platform concerns stay in this repo: secure storage, biometrics,
-  native builds, share sheets, camera permissions, and device-specific network
-  reachability.
+- Metro selects the desktop adapters in `src/desktop/` and `.web.*` modules for
+  the web export. Phone builds keep their Expo modules.
 - Signing policy is enforced before any dapp or screen request reaches the
   transaction submission path.
-- AsyncStorage contains only password-encrypted wallet secrets. SecureStore's
-  unlocked record is a device-bound, expiring v2 session-key record with no raw
-  private key or mnemonic; restoration decrypts the active account into process
-  memory and deletes any legacy or malformed record.
+- The controller encrypts private keys and phrases on both platforms. On phones,
+  SecureStore holds a device-bound v2 session record. On desktop, the webview
+  keeps the session key in memory and the Rust host persists wallet state.
+  Signing runs in the shared TypeScript code, so the webview is part of the
+  wallet's trust boundary. Open external sites in the system browser.
+- A process holds an exclusive file lock for as long as it owns the vault.
+  Windows and macOS use Tauri's single-instance plugin to notify the first
+  window. Linux forwards launch requests through a Unix datagram socket in
+  the private wallet directory. The plugin's Linux dependency on zbus 5
+  still appears in the shared Cargo lockfile. CI checks the resolved tree on
+  each target to keep it out of the application (RUSTSEC-2026-0724).
+- The desktop export applies the webview content security policy in the
+  document head. The private payment engine runs in a sandboxed frame with
+  its own network restrictions. Use `npm run desktop:export` when testing a
+  local build so it includes the private engine script hash.
 - WalletConnect proposals must ask for supported Xian permissions on the active
   chain. When a proposal requires permissions, only those are granted. When it
   requires none, as sent by current WalletConnect SDKs, the wallet reads its
@@ -78,3 +92,6 @@ npm install
 npm run typecheck
 npm run test
 ```
+
+See the [desktop validation steps](../README.md#validation) for Rust tests and
+the exported web UI.

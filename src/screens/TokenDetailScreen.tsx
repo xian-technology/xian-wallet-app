@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { View } from "react-native";
-import * as Clipboard from "expo-clipboard";
+import { copyText } from "../lib/copy-text";
 import { Amount } from "../components/Amount";
 import { ConfirmDialog } from "../components/AppDialog";
 import { Empty, Pill } from "../components/Banner";
@@ -78,7 +78,7 @@ export function TokenDetailScreen({ route, navigation }: RootStackScreenProps<"T
           label="Contract"
           value={contract}
           mono
-          onPress={() => void Clipboard.setStringAsync(contract).then(() => showToast("Contract name copied.", "success"))}
+          onPress={() => void copyText(contract, showToast, "Contract name copied.")}
         />
       </Card>
 

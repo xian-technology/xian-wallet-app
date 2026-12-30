@@ -42,6 +42,7 @@ beforeEach(() => jest.clearAllMocks());
 
 it("goes through the three steps, each only after the one before", async () => {
   const screen = await show(open);
+  expect(screen.getByText(/outside this phone/)).toBeTruthy();
   expect(disabled(screen, "Protect account for 8.192 XIAN")).toBe(true);
   expect(disabled(screen, "Choose the saved file")).toBe(true);
   const text = said(screen);

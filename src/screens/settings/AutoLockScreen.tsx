@@ -1,4 +1,5 @@
 import React from "react";
+import { Platform } from "react-native";
 import { Banner } from "../../components/Banner";
 import { Group, Row } from "../../components/Row";
 import { Screen } from "../../components/Screen";
@@ -28,7 +29,9 @@ export function AutoLockScreen() {
       </Group>
       {prefs.autoLockMinutes === null && (
         <Banner tone="warning">
-          The wallet stays open until you lock it yourself, even after a restart. Anyone who can open your phone can then send your funds.
+          {Platform.OS === "web"
+            ? "Anyone who can use this computer while the wallet is open can send your funds. Lock it before you step away. The wallet starts locked each time you open it."
+            : "The wallet stays open until you lock it yourself, even after a restart. Anyone who can open your phone can then send your funds."}
         </Banner>
       )}
     </Screen>

@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Linking } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { Banner, Empty, Pill, Statement, type Tone } from "../components/Banner";
 import { Button } from "../components/Button";
@@ -20,6 +19,7 @@ import {
   timeOfDay,
   type ActivityStatus
 } from "../lib/activity-view";
+import { openExternal } from "../lib/external-link";
 import {
   activityNetworkKey,
   findActivityTx,
@@ -29,6 +29,7 @@ import {
 } from "../lib/local-activity";
 import type { TxHistoryRecord } from "../lib/rpc-client";
 import { classifyTx } from "../lib/tx-classify";
+import { useTask } from "../lib/use-task";
 import { useWallet, type WalletContextValue } from "../lib/wallet-context";
 import { useColors } from "../theme";
 
@@ -63,6 +64,8 @@ function ActivityRow({ tx, onPress }: { tx: TxHistoryRecord; onPress: () => void
 
 function TxDetail({ tx, explorer }: { tx: TxHistoryRecord; explorer: string | undefined }) {
   const { label, icon } = classifyTx(tx);
+  const [problem, setProblem] = useState<string | null>(null);
+  const { busy, run } = useTask(setProblem);
   const failure = failureMessage(tx);
   const facts = activityFacts(tx);
   const others = otherArguments(tx);
@@ -73,12 +76,14 @@ function TxDetail({ tx, explorer }: { tx: TxHistoryRecord; explorer: string | un
       {facts.length > 0 && <Card>{facts.map((fact) => <Fact key={fact.label} {...fact} value={fact.value!} />)}</Card>}
       {others.length > 0 && <Card title="Other arguments">{others.map((fact) => <Fact key={fact.label} {...fact} value={fact.value!} />)}</Card>}
       <Card title="Receipt">{activityReceipt(tx).map((fact) => <Fact key={fact.label} {...fact} value={fact.value!} />)}</Card>
+      {problem && <Banner tone="danger">{problem}</Banner>}
       {explorer && (
         <Button
           title="View in explorer"
           icon="external-link"
           variant="secondary"
-          onPress={() => void Linking.openURL(`${explorer}/explorer/tx/${encodeURIComponent(tx.tx_hash)}`)}
+          disabled={busy}
+          onPress={() => void run(() => openExternal(`${explorer}/explorer/tx/${encodeURIComponent(tx.tx_hash)}`))}
         />
       )}
     </>

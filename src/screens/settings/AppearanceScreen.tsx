@@ -1,4 +1,5 @@
 import React from "react";
+import { Platform } from "react-native";
 import type { IconName } from "../../components/Icon";
 import { Group, Row, ToggleRow } from "../../components/Row";
 import { Screen } from "../../components/Screen";
@@ -26,7 +27,9 @@ export function AppearanceScreen() {
       <Group title="Home">
         <ToggleRow
           title="Actions at the bottom"
-          note="Send, Receive, Swap and Private stay within reach of your thumb"
+          note={Platform.OS === "web"
+            ? "Keep actions visible while scrolling"
+            : "Send, Receive, Swap and Private stay within reach of your thumb"}
           icon="arrow-down-circle"
           on={prefs.quickActionsPosition === "bottom"}
           onToggle={() => void updatePrefs({ quickActionsPosition: prefs.quickActionsPosition === "bottom" ? "top" : "bottom" })}

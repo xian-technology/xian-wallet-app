@@ -1,10 +1,11 @@
 import React from "react";
-import { KeyboardAvoidingView, RefreshControl, ScrollView, View } from "react-native";
+import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, View } from "react-native";
 import { BottomTabBarHeightContext } from "@react-navigation/bottom-tabs";
 import { HeaderHeightContext } from "@react-navigation/elements";
 import { SafeAreaInsetsContext, type EdgeInsets } from "react-native-safe-area-context";
 import { successTap } from "../lib/haptics";
 import { GUTTER, themed, useColors } from "../theme";
+import { Button } from "./Button";
 import { Seal } from "./Seal";
 import { Pulse } from "./motion";
 import { Txt } from "./Txt";
@@ -26,16 +27,11 @@ interface ScreenProps {
   scrollRef?: React.Ref<ScrollView>;
 }
 
-export function Screen({ children, footer, onRefresh, scrollEnabled, scrollRef }: ScreenProps) {
-  const styles = useStyles();
+function useRefresh(onRefresh: ScreenProps["onRefresh"]) {
   const colors = useColors();
   const [refreshing, setRefreshing] = React.useState(false);
-  const insets = useInsets();
-  const tabBarHeight = React.useContext(BottomTabBarHeightContext) ?? 0;
-  const headerHeight = React.useContext(HeaderHeightContext) ?? 0;
-  // A tab bar already keeps the page clear of the system's gesture bar.
-  const bottom = tabBarHeight > 0 ? 0 : insets.bottom;
-  const refresh = onRefresh && (async () => {
+  if (!onRefresh) return {};
+  const refresh = async () => {
     setRefreshing(true);
     try {
       await onRefresh();
@@ -43,7 +39,23 @@ export function Screen({ children, footer, onRefresh, scrollEnabled, scrollRef }
       setRefreshing(false);
       successTap();
     }
-  });
+  };
+  if (Platform.OS === "web") {
+    return { button: <Button title="Refresh" icon="refresh-cw" variant="ghost" small loading={refreshing} onPress={refresh} /> };
+  }
+  return {
+    pull: <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.muted} colors={[colors.ink]} progressBackgroundColor={colors.raised} />
+  };
+}
+
+export function Screen({ children, footer, onRefresh, scrollEnabled, scrollRef }: ScreenProps) {
+  const styles = useStyles();
+  const refresh = useRefresh(onRefresh);
+  const insets = useInsets();
+  const tabBarHeight = React.useContext(BottomTabBarHeightContext) ?? 0;
+  const headerHeight = React.useContext(HeaderHeightContext) ?? 0;
+  // A tab bar already keeps the page clear of the system's gesture bar.
+  const bottom = tabBarHeight > 0 ? 0 : insets.bottom;
   return (
     <KeyboardAvoidingView style={styles.screen} behavior="padding" keyboardVerticalOffset={headerHeight}>
       <ScrollView
@@ -51,10 +63,11 @@ export function Screen({ children, footer, onRefresh, scrollEnabled, scrollRef }
         contentContainerStyle={[styles.content, { paddingBottom: footer ? GUTTER : GUTTER + bottom }]}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
-        refreshControl={refresh && <RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.muted} colors={[colors.ink]} progressBackgroundColor={colors.raised} />}
+        refreshControl={refresh.pull}
         scrollEnabled={scrollEnabled}
       >
         {children}
+        {refresh.button}
       </ScrollView>
       {footer && <View style={[styles.footer, { paddingBottom: Math.max(bottom, 14) }]}>{footer}</View>}
     </KeyboardAvoidingView>

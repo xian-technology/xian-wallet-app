@@ -71,7 +71,7 @@ it("leaves a page above the tabs alone when a tab is pressed", async () => {
 
   // While the page slides away on iOS, the tabs can be pressed but the page is still in the state. Taken out
   // now, its empty view would stay over all tabs and take every touch.
-  await fireEvent.press(app.getByLabelText(/Activity/, { includeHiddenElements: true }));
+  await fireEvent.press(app.getByText("Activity", { includeHiddenElements: true }));
   expect(app.getByText("activity page", { includeHiddenElements: true })).toBeTruthy();
   expect(app.getByText("contacts page")).toBeTruthy();
 });

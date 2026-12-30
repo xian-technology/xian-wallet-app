@@ -1,4 +1,5 @@
 import React from "react";
+import { Platform } from "react-native";
 import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
 import { ACCOUNT_TEXT } from "@xian-tech/client";
 import { AccountSwitcher } from "../../components/AccountSwitcher";
@@ -328,4 +329,37 @@ it("vibrates once Home has finished refreshing, not before", async () => {
   await act(async () => { finish(); await pulled; });
   expect(control().refreshing).toBe(false);
   expect(mockSuccessTap).toHaveBeenCalledTimes(1);
+});
+
+describe("desktop controls", () => {
+  const system = Platform.OS;
+  beforeEach(() => { Platform.OS = "web"; });
+  afterEach(() => { Platform.OS = system; });
+
+  it("refreshes the account without pulling down the page", async () => {
+    const screen = await render(<HomeScreen navigation={navigation} route={{} as never} />);
+    await fireEvent.press(screen.getByRole("button", { name: "Refresh" }));
+    expect(refreshBalances).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers the same asset actions without swiping", async () => {
+    const screen = await render(<HomeScreen navigation={navigation} route={{} as never} />);
+    const open = () => fireEvent.press(screen.getByLabelText("Actions for RSE"));
+    await open();
+    await fireEvent.press(screen.getByText("Send RSE"));
+    expect(mockNavigate).toHaveBeenCalledWith("Send", { token: "con_rose" });
+    await open();
+    await fireEvent.press(screen.getByText("Hide RSE"));
+    expect(savedState().assetNetworkStates.local.con_rose.hidden).toBe(true);
+  });
+
+  it("lets a keyboard user reorder assets without dragging past either end", async () => {
+    const screen = await render(<ManageAssetsScreen />);
+    expect(screen.getByLabelText("Move XIAN up")).toBeDisabled();
+    expect(screen.getByLabelText("Move RSE down")).toBeDisabled();
+    await fireEvent.press(screen.getByLabelText("Move RSE up"));
+    expect(savedState().watchedAssets.map(({ order }: { order: number }) => order)).toEqual([1, 0]);
+    await fireEvent.press(screen.getByLabelText("Move XIAN down"));
+    expect(savedState().watchedAssets.map(({ order }: { order: number }) => order)).toEqual([1, 0]);
+  });
 });

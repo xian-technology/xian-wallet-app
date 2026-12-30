@@ -33,7 +33,12 @@ const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Sec
 const source = "data:text/html;base64," + Buffer.from(html).toString("base64");
 const folder = path.join(root, ".expo", "private-engine");
 fs.mkdirSync(folder, { recursive: true });
-const dest = path.join(folder, "uri.js"),
-  contents = "module.exports=" + JSON.stringify(source) + ";\n";
-if (!fs.existsSync(dest) || fs.readFileSync(dest, "utf8") !== contents)
-  fs.writeFileSync(dest, contents);
+function writeChanged(name, contents) {
+  const dest = path.join(folder, name);
+  if (!fs.existsSync(dest) || fs.readFileSync(dest, "utf8") !== contents)
+    fs.writeFileSync(dest, contents);
+}
+writeChanged("uri.js", "module.exports=" + JSON.stringify(source) + ";\n");
+writeChanged("html.js", "module.exports=" + JSON.stringify(html) + ";\n");
+// The desktop sandbox inherits the parent CSP. Permit only this exact script.
+writeChanged("script-hash.txt", "sha256-" + hash);

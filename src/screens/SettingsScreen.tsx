@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Linking, View } from "react-native";
+import { View } from "react-native";
 import Constants from "expo-constants";
 import { stakeAmountText } from "@xian-tech/client";
 import { Button } from "../components/Button";
@@ -9,6 +9,7 @@ import { Seal } from "../components/Seal";
 import { Txt } from "../components/Txt";
 import { WalletConnectLicense } from "../components/WalletConnectLicense";
 import { getBiometricStatus, type BiometricStatus } from "../lib/biometrics";
+import { openExternal } from "../lib/external-link";
 import { useTask } from "../lib/use-task";
 import { useWallet } from "../lib/wallet-context";
 import type { HomeTabScreenProps } from "../navigation/types";
@@ -113,14 +114,14 @@ export function SettingsScreen({ navigation }: HomeTabScreenProps<"Settings">) {
       </Group>
       <Group title="Network">
         <Row title="Networks" icon="server" value={state.activeNetworkName} leads="in" onPress={() => navigation.navigate("Networks")} />
-        {explorer && <Row title="Block explorer" icon="globe" leads="out" onPress={() => void Linking.openURL(explorer)} />}
+        {explorer && <Row title="Block explorer" icon="globe" leads="out" onPress={() => void run(() => openExternal(explorer))} />}
       </Group>
       <Group title="Preferences">
         <Row title="Appearance" icon="droplet" value={THEME_LABELS[prefs.theme]} leads="in" onPress={() => navigation.navigate("Appearance")} />
         <Row title="Currency" icon="dollar-sign" value={prefs.fiatCurrency} leads="in" onPress={() => navigation.navigate("Currency")} />
       </Group>
       <Group title="About">
-        <Row title="Help and guides" icon="book-open" leads="out" onPress={() => void Linking.openURL(DOCS_URL)} />
+        <Row title="Help and guides" icon="book-open" leads="out" onPress={() => void run(() => openExternal(DOCS_URL))} />
         <WalletConnectLicense />
       </Group>
       <View style={{ gap: 4 }}>

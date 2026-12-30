@@ -1,8 +1,9 @@
 import React, { useRef, useState } from "react";
-import { Linking, View } from "react-native";
+import { View } from "react-native";
 import { APPS_TEXT, appRuleText, type ConnectedApp } from "@xian-tech/client";
 
 import { dayName, timeOfDay } from "../lib/activity-view";
+import { openExternal } from "../lib/external-link";
 import { removeTrustedDappPolicy } from "../lib/storage";
 import { useTask } from "../lib/use-task";
 import { useWallet, type WalletState } from "../lib/wallet-context";
@@ -55,7 +56,7 @@ function AppRights({ app, onClose, onDisconnect }: AppSheetProps & { app: Sessio
       {problem && <Banner tone="danger">{problem}</Banner>}
       <View style={{ flexDirection: "row", gap: 10 }}>
         <Button title={APPS_TEXT.disconnect} variant="secondary" style={{ flex: 1 }} loading={ending.busy} disabled={busy} onPress={() => void ending.run(() => onDisconnect(app))} />
-        {url && <Button title={APPS_TEXT.open} style={{ flex: 1 }} onPress={() => void run(() => Linking.openURL(url)).then((opened) => { if (opened) onClose(); })} />}
+        {url && <Button title={APPS_TEXT.open} style={{ flex: 1 }} onPress={() => void run(() => openExternal(url)).then((opened) => { if (opened) onClose(); })} />}
       </View>
     </>
   );

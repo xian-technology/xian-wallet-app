@@ -1,5 +1,5 @@
 import React from "react";
-import { Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 import { RADIUS, themed, type Colors } from "../theme";
 import { Txt } from "./Txt";
 
@@ -67,6 +67,6 @@ const useStyles = themed((colors) => ({
   fact: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: 16, paddingVertical: 2 },
   label: { flexShrink: 0, maxWidth: "45%" },
   lead: { marginLeft: "auto", marginRight: -8 },
-  value: { flexShrink: 1, textAlign: "right" },
+  value: { flexShrink: 1, textAlign: "right", ...Platform.select({ web: { minWidth: 0 } }) },
   link: { textDecorationLine: "underline" }
 }));

@@ -1,8 +1,6 @@
-import "@walletconnect/react-native-compat";
-import "fast-text-encoding";
+import { walletDescription, watchAppLinks } from "./walletconnect-platform";
 
 import Constants from "expo-constants";
-import * as Linking from "expo-linking";
 import { Core } from "@walletconnect/core";
 import {
   formatJsonRpcError,
@@ -977,7 +975,7 @@ export async function initializeWalletConnect(): Promise<void> {
       core,
       metadata: {
         name: "Xian Wallet",
-        description: "Xian mobile wallet",
+        description: walletDescription,
         url: "https://xian.technology",
         icons: [],
         redirect: {
@@ -990,7 +988,11 @@ export async function initializeWalletConnect(): Promise<void> {
     void endSessionsWithoutWallet(client).catch(() => undefined);
     emitChange();
     return client;
-  })();
+  })().catch((error) => {
+    // Let a later pairing attempt retry after a transient startup failure.
+    walletKitPromise = null;
+    throw error;
+  });
 
   await walletKitPromise;
 }
@@ -1036,6 +1038,7 @@ export function extractWalletConnectUri(value: string): string | null {
     return null;
   }
 
+  if (trimmed.startsWith("wc:")) return trimmed;
   const decoded = tryDecode(trimmed);
   if (decoded.startsWith("wc:")) {
     return decoded;
@@ -1086,11 +1089,7 @@ export function watchWalletConnectLinks(): () => void {
     if (openLink) openLink(url);
     else if (extractWalletConnectUri(url)) waitingLink = url;
   };
-  void Linking.getInitialURL().then((url) => {
-    if (url) arrived(url);
-  });
-  const subscription = Linking.addEventListener("url", ({ url }) => arrived(url));
-  return () => subscription.remove();
+  return watchAppLinks(arrived);
 }
 
 /** Opens links, the waiting one first, until the returned function is called. */

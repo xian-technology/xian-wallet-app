@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import * as Clipboard from "expo-clipboard";
+import { copyText } from "../../lib/copy-text";
 import { AppDialog } from "../../components/AppDialog";
 import { Banner } from "../../components/Banner";
 import { Button } from "../../components/Button";
@@ -81,7 +81,7 @@ export function BackupScreen() {
               title="Copy"
               icon="copy"
               variant="secondary"
-              onPress={() => void Clipboard.setStringAsync(backup).then(() => showToast("Encrypted backup copied.", "success"))}
+              onPress={() => void copyText(backup, showToast, "Encrypted backup copied.")}
             />
           </>
         )}
