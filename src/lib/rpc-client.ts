@@ -190,6 +190,12 @@ export class XianRpcClient {
     return requireConfiguredChain(await this.getChainId(), this.expectedChainId);
   }
 
+  /** Asks the node now. The shared client keeps the chain of its first answer, also when the node is gone since. */
+  async askChainId(): Promise<string> {
+    this.assertTransportAllowed();
+    return requireConfiguredChain(await new XianClient({ rpcUrl: this.rpcUrl }).getChainId(), this.expectedChainId);
+  }
+
   private assertTransportAllowed(): void {
     assertRpcTransportAllowed(this.rpcUrl, this.allowInsecureHttp);
   }

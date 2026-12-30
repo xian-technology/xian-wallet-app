@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
-import { upgradeNotice } from "@xian-tech/client";
+import { ACCOUNT_TEXT, upgradeNotice } from "@xian-tech/client";
 import { Banner, Empty } from "../components/Banner";
 import { Button } from "../components/Button";
 import { wayOn } from "../components/NeedsReadyAccount";
@@ -24,7 +24,7 @@ export function GuideScreen({ navigation }: RootStackScreenProps<"Guide">) {
   const [asks, setAsks] = useState(false);
   const ready = networkStatus === "ready";
   const notice = prefs.afterSetup === "restored" && upgrade ? upgradeNotice(upgrade) : null;
-  const done = ready && (prefs.afterSetup !== "restored" || state.missingAddress !== undefined || (upgrade !== null && !notice));
+  const done = ready && (prefs.afterSetup !== "restored" || state.missingAddress === ACCOUNT_TEXT.none || (upgrade !== null && !notice));
 
   const leaveFor = (page?: "Protect" | "OpenAccount") => {
     const routes = [{ name: "Main" as const }, ...(page ? [{ name: page }] : [])];

@@ -24,24 +24,7 @@ jest.mock("../storage", () => {
   };
 });
 jest.mock("../preferences", () => ({ loadPreferences: async () => ({ autoLockMinutes: null }) }));
-// The phone's own crypto takes seconds in Node.
-jest.mock("../crypto-polyfill", () => {
-  const { createCipheriv, createDecipheriv, createHash, pbkdf2Sync } = require("node:crypto") as typeof import("node:crypto");
-  return {
-    letScreenPaint: async () => undefined,
-    sha256Digest: (data: Uint8Array) => new Uint8Array(createHash("sha256").update(data).digest()),
-    pbkdf2DeriveKey: async (password: Uint8Array, salt: Uint8Array, rounds: number) => new Uint8Array(pbkdf2Sync(password, salt, rounds, 32, "sha256")),
-    aesGcmEncrypt(key: Uint8Array, iv: Uint8Array, text: Uint8Array) {
-      const cipher = createCipheriv("aes-256-gcm", key, iv);
-      return new Uint8Array(Buffer.concat([cipher.update(text), cipher.final(), cipher.getAuthTag()]));
-    },
-    aesGcmDecrypt(key: Uint8Array, iv: Uint8Array, data: Uint8Array) {
-      const cipher = createDecipheriv("aes-256-gcm", key, iv);
-      cipher.setAuthTag(data.slice(-16));
-      return new Uint8Array(Buffer.concat([cipher.update(data.slice(0, -16)), cipher.final()]));
-    }
-  };
-});
+jest.mock("../crypto-polyfill");
 
 const KEY = "11".repeat(32), ADDRESS = publicKeyFromPrivateKey(KEY);
 const PHRASE = "legal winner thank year wave sausage worth useful legal winner thank yellow";

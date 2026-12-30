@@ -3,7 +3,7 @@ import { ChainMismatchError } from "../network-security";
 import type { XianRpcClient } from "../rpc-client";
 import { useNetworkStatus } from "../use-network-status";
 
-const node = (signingChainId: () => Promise<string>) => ({ signingChainId: jest.fn(signingChainId) });
+const node = (askChainId: () => Promise<string>) => ({ askChainId: jest.fn(askChainId) });
 const never = () => new Promise<string>(() => undefined);
 const watch = (rpc: object, watching = true) =>
   renderHook(({ rpc, watching }: { rpc: object; watching: boolean }) => useNetworkStatus(rpc as XianRpcClient, watching), { initialProps: { rpc, watching } });
@@ -35,10 +35,10 @@ it("asks again every half minute, and not while the wallet is locked", async () 
   const rpc = node(async () => "xian-1");
   const { rerender } = await watch(rpc);
   await wait(30_000);
-  expect(rpc.signingChainId).toHaveBeenCalledTimes(2);
+  expect(rpc.askChainId).toHaveBeenCalledTimes(2);
   await rerender({ rpc, watching: false });
   await wait(60_000);
-  expect(rpc.signingChainId).toHaveBeenCalledTimes(2);
+  expect(rpc.askChainId).toHaveBeenCalledTimes(2);
 });
 
 it("does not take the last network's answer for this one's", async () => {

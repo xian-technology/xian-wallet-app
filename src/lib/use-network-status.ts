@@ -16,7 +16,7 @@ async function askNode(rpc: XianRpcClient): Promise<NetworkStatus> {
     timer = setTimeout(() => reject(new Error("timeout")), ANSWER_WITHIN_MS);
   });
   try {
-    return (await Promise.race([rpc.signingChainId(), tooLate])) ? "ready" : "unreachable";
+    return (await Promise.race([rpc.askChainId(), tooLate])) ? "ready" : "unreachable";
   } catch (error) {
     return error instanceof ChainMismatchError ? "mismatch" : "unreachable";
   } finally {

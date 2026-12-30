@@ -196,6 +196,10 @@ npm run audit:dependencies
 CI and release builds fail on an npm advisory of any severity, development
 dependencies included.
 
+`src/__tests__/account-setup.test.tsx` walks every way to an account, from the first page to
+a payment: new, recovery phrase, private key, backup file, file of one account, no network.
+The other two wallets have the same file. Extend all three when the setup changes.
+
 For a live check, set `XIAN_LIVE_SDK_RPC` to a disposable V2 node and
 `XIAN_WALLET_TEST_FUNDING_KEY` to a funded development key, then run
 `npm run test:live`. It sends a transfer and reads the recipient's balance after

@@ -38,7 +38,7 @@ jest.mock("../preferences", () => ({ DEFAULT_PREFERENCES: {}, loadPreferences: (
 let mockWallet: unknown = null;
 let mockSession: { expiresAt: number } | null;
 /** Each node's answers, given when the test says so. */
-const mockNodes: Record<string, { getMultipleBalanceResults: jest.Mock; signingChainId: jest.Mock; lookupAccount: jest.Mock; watchTransfers: jest.Mock; accountReader?: () => object }> = {};
+const mockNodes: Record<string, { getMultipleBalanceResults: jest.Mock; askChainId: jest.Mock; lookupAccount: jest.Mock; watchTransfers: jest.Mock; accountReader?: () => object }> = {};
 
 const seen: unknown[] = [];
 let wallet: ReturnType<typeof useWallet>;
@@ -137,7 +137,7 @@ describe("what belongs to one network and account", () => {
   function node(name: string) {
     const answers: Array<(balance: string | null) => void> = [];
     mockNodes[name] = {
-      signingChainId: jest.fn(async () => "xian-1"),
+      askChainId: jest.fn(async () => "xian-1"),
       lookupAccount: jest.fn(async () => null),
       watchTransfers: jest.fn(() => () => undefined),
       getMultipleBalanceResults: jest.fn(() => new Promise((resolve) => {
@@ -171,13 +171,13 @@ describe("what belongs to one network and account", () => {
 
   it("asks for the address every few seconds, also while the network is away", async () => {
     node("a");
-    mockNodes.a!.signingChainId.mockRejectedValue(new Error("offline"));
+    mockNodes.a!.askChainId.mockRejectedValue(new Error("offline"));
     mockMeetNetwork.mockRejectedValue(new Error("offline"));
     mockWallet = { ...on("a", ""), accounts: [{ index: 0, name: "Account 1", publicKey: "alice", encryptedPrivateKey: "x" }] };
     await render(<WalletProvider><Page /></WalletProvider>);
     await wait(1);
     expect(wallet.networkStatus).toBe("unreachable");
-    mockNodes.a!.signingChainId.mockResolvedValue("xian-1");
+    mockNodes.a!.askChainId.mockResolvedValue("xian-1");
     mockMeetNetwork.mockImplementation(async () => {
       mockWallet = on("a");
       return { changed: true, contradiction: false };
@@ -323,7 +323,7 @@ describe("what belongs to one network and account", () => {
 
   it("does not follow transfers on a node of another network", async () => {
     node("a");
-    mockNodes.a.signingChainId.mockRejectedValue(new Error("refused"));
+    mockNodes.a.askChainId.mockRejectedValue(new Error("refused"));
     mockWallet = on("a");
     await render(<WalletProvider><Page /></WalletProvider>);
     await wait(0);

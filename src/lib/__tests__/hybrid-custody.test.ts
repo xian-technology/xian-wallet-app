@@ -87,37 +87,7 @@ jest.mock(
   })
 );
 
-jest.mock("../crypto-polyfill", () => ({
-  letScreenPaint: async () => undefined,
-  sha256Digest: (data: Uint8Array) =>
-    new Uint8Array(require("node:crypto").createHash("sha256").update(Buffer.from(data)).digest()),
-  pbkdf2DeriveKey: async (password: Uint8Array, salt: Uint8Array, iterations: number) =>
-    new Uint8Array(
-      require("node:crypto").pbkdf2Sync(
-        Buffer.from(password),
-        Buffer.from(salt),
-        iterations,
-        32,
-        "sha256"
-      )
-    ),
-  aesGcmEncrypt: (key: Uint8Array, iv: Uint8Array, plaintext: Uint8Array) => {
-    const { createCipheriv } = require("node:crypto");
-    const cipher = createCipheriv("aes-256-gcm", Buffer.from(key), Buffer.from(iv));
-    const encrypted = Buffer.concat([cipher.update(Buffer.from(plaintext)), cipher.final()]);
-    const tag = cipher.getAuthTag();
-    return new Uint8Array(Buffer.concat([encrypted, tag]));
-  },
-  aesGcmDecrypt: (key: Uint8Array, iv: Uint8Array, ciphertext: Uint8Array) => {
-    const { createDecipheriv } = require("node:crypto");
-    const payload = Buffer.from(ciphertext);
-    const encrypted = payload.subarray(0, payload.length - 16);
-    const tag = payload.subarray(payload.length - 16);
-    const decipher = createDecipheriv("aes-256-gcm", Buffer.from(key), Buffer.from(iv));
-    decipher.setAuthTag(tag);
-    return new Uint8Array(Buffer.concat([decipher.update(encrypted), decipher.final()]));
-  }
-}));
+jest.mock("../crypto-polyfill");
 
 jest.mock("@xian-tech/client", () => {
   const sdk = jest.requireActual<typeof import("@xian-tech/client")>("@xian-tech/client");
