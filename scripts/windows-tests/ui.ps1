@@ -49,12 +49,8 @@ function Invoke-Control([string]$Label, [string]$Kind="Button") {
 
 function Set-WalletText([string]$Label, [string]$Value) {
     $item = Find-WalletControl $Label Edit
-    $item.SetFocus()
-    Start-Sleep -Milliseconds 200
-    [System.Windows.Forms.SendKeys]::SendWait('^a')
-    Set-Clipboard -Value $Value
-    [System.Windows.Forms.SendKeys]::SendWait('^v')
-    Start-Sleep -Milliseconds 200
+    $item.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).SetValue($Value)
+    Start-Sleep -Milliseconds 250
 }
 
 function Install-Wallet {
@@ -69,9 +65,15 @@ function Install-Wallet {
 
 function Select-WalletTab([string]$Label) {
     $item = Find-WalletControl $Label TabItem
-    $item.SetFocus()
-    [System.Windows.Forms.SendKeys]::SendWait('{ENTER}')
-    Start-Sleep -Milliseconds 500
+    $pattern = [System.Windows.Automation.SelectionItemPattern]::Pattern
+    $item.GetCurrentPattern($pattern).Select()
+    $until = (Get-Date).AddSeconds(5)
+    do {
+        Start-Sleep -Milliseconds 150
+        $tab = Find-WalletControl $Label TabItem
+        if ($tab.GetCurrentPattern($pattern).Current.IsSelected) { return }
+    } until ((Get-Date) -gt $until)
+    throw "Tab selection failed for $Label"
 }
 
 function Stop-Wallet {
