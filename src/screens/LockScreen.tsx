@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { View } from "react-native";
+import { Platform, View, type ViewStyle } from "react-native";
 import { AddressChip } from "../components/Address";
 import { ConfirmDialog } from "../components/AppDialog";
 import { Banner } from "../components/Banner";
@@ -17,6 +17,13 @@ import { getBiometricStatus } from "../lib/biometrics";
 import { GUTTER, useColors } from "../theme";
 
 const MAX_BIOMETRIC_UNLOCK_FAILURES = 5;
+
+// Keep the decoration from extending the scroll area in short desktop windows.
+const watermark: ViewStyle = {
+  top: -40,
+  right: -150,
+  ...Platform.select<ViewStyle>({ web: { bottom: -GUTTER, overflow: "hidden" } })
+};
 
 export function LockScreen() {
   const { state, refresh, controller } = useWallet();
@@ -185,8 +192,7 @@ export function LockScreen() {
         }
       >
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 16 }}>
-          {/* Clip only the decoration so it cannot make a short window scroll. */}
-          <Watermark size={420} style={{ top: -40, right: -150, bottom: -GUTTER, overflow: "hidden" }} />
+          <Watermark size={420} style={watermark} />
           {waiting ? <Pulse>{seal}</Pulse> : seal}
           <Txt kind="display" style={{ marginTop: 8 }}>Xian Wallet</Txt>
           <Txt tone="muted" center>

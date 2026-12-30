@@ -1,5 +1,5 @@
 import React from "react";
-import { Pressable, View } from "react-native";
+import { Platform, Pressable, View } from "react-native";
 import { stakeAmountText, upgradeNotice } from "@xian-tech/client";
 import { AddressChip } from "../components/Address";
 import { Amount } from "../components/Amount";
@@ -155,8 +155,7 @@ export function HomeScreen({ navigation }: HomeTabScreenProps<"Home">) {
         <Group tone="warningSoft">
           <Row
             {...notice}
-            titleLines={2}
-            noteLines={2}
+            {...Platform.select({ web: { titleLines: 2, noteLines: 2 } })}
             lead={<RowIcon name="alert-triangle" tone="warning" background="bg" />}
             leads="in"
             onPress={() => navigation.navigate("Networks")}

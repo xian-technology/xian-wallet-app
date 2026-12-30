@@ -377,6 +377,7 @@ describe("networks", () => {
 
 it("changes the look at once", async () => {
   const screen = await render(<AppearanceScreen />);
+  expect(screen.getByText(/within reach of your thumb/)).toBeTruthy();
   await fireEvent.press(screen.getByText("Dark"));
   await fireEvent(screen.getByLabelText("Actions at the bottom"), "valueChange", true);
   await fireEvent(screen.getByLabelText("Action labels"), "valueChange", false);

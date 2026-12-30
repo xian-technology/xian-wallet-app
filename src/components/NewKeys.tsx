@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { copyText } from "../lib/copy-text";
 import { upgradeNotice, type NewKeysOpen } from "@xian-tech/client";
 import { MIN_PASSWORD_LENGTH, newPasswordProblem } from "../lib/new-password";
@@ -158,7 +158,11 @@ function Steps({ open, way, children }: Props) {
       <Input label="Password for the file" value={password} onChangeText={setPassword} secureTextEntry placeholder={`At least ${MIN_PASSWORD_LENGTH} characters`} />
       <Input label="Repeat it" value={repeated} onChangeText={setRepeated} secureTextEntry />
       <Button title={open.keys === "none" ? "Save backup file" : "Save the file again"} variant={open.keys === "none" ? "primary" : "secondary"} loading={saving.busy} disabled={busy || !password} onPress={() => void save()} />
-      <Txt kind="note" tone="muted">Keep another copy on a different device and write the password down somewhere else.</Txt>
+      <Txt kind="note" tone="muted">
+        {Platform.OS === "web"
+          ? "Keep another copy on a different device and write the password down somewhere else."
+          : "Keep it outside this phone too, for example in your cloud storage or on a computer, and write the password down somewhere else."}
+      </Txt>
     </>
   );
   const checkStep = (

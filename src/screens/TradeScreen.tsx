@@ -717,8 +717,9 @@ function TradeSide({ label, token, tracked, amount, onAmountChange, onMax, onSel
   const scheme = useScheme();
   const symbol = tokenSymbol(token) || "Token";
   const [focused, setFocused] = useState(false);
+  const editable = focused ? [styles.sideEditable, { borderColor: colors.ink }] : styles.sideEditable;
   return (
-    <View style={[styles.side, onAmountChange && styles.sideEditable, focused && { borderColor: colors.ink }]}>
+    <View style={[styles.side, onAmountChange && editable]}>
       <View style={styles.sideHead}>
         {/* Android cuts the last word of a label that has only the room it asked for. */}
         <Txt kind="label" tone="muted" style={{ flex: 1 }}>{label}</Txt>
@@ -729,8 +730,7 @@ function TradeSide({ label, token, tracked, amount, onAmountChange, onMax, onSel
           accessibilityLabel={label}
           value={amount}
           onChangeText={onAmountChange}
-          onFocus={() => setFocused(Platform.OS === "web")}
-          onBlur={() => setFocused(false)}
+          {...Platform.select({ web: { onFocus: () => setFocused(true), onBlur: () => setFocused(false) } })}
           editable={onAmountChange !== undefined}
           placeholder="0.00"
           placeholderTextColor={colors.muted}
