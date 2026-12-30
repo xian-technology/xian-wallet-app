@@ -135,10 +135,15 @@ fn rejects_partial_records_and_preserves_previous_data() {
 #[test]
 fn cannot_treat_a_missing_vault_directory_as_an_empty_wallet() {
     let dir = tempdir().unwrap();
-    let path = dir.path().join("vault");
-    let vault = Vault::new(path.clone()).unwrap();
-    fs::rename(&path, dir.path().join("moved")).unwrap();
+    let mut vault = Vault::new(dir.path().join("vault")).unwrap();
+    // Windows refuses to rename a directory containing an open lock file.
+    // Simulate an unavailable mount without releasing the writer lock.
+    let missing = dir.path().join("missing");
+    *vault.directory.get_mut().unwrap() = missing.clone();
     assert!(vault.read(WALLET).is_err());
+    assert!(vault.write(WALLET, &valid_wallet().to_string()).is_err());
+    assert!(vault.remove(WALLET).is_err());
+    assert!(!missing.exists());
 }
 
 #[test]
