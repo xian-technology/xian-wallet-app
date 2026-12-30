@@ -154,7 +154,13 @@ jobs:
         working-directory: xian-wallet-mobile
         run: |
           rustup target add aarch64-apple-darwin x86_64-apple-darwin
-          npm run desktop:build -- --target universal-apple-darwin -- --locked
+          log="$RUNNER_TEMP/mac-build.log"
+          if ! npm run desktop:build -- --target universal-apple-darwin -- --locked 2>&1 | tee "$log"; then
+            grep -Fq 'hdiutil: create failed - Resource busy' "$log" || exit 1
+            echo "Disk image creation was busy. Retrying once with the compiled app."
+            sleep 15
+            npx --no-install tauri bundle --target universal-apple-darwin --bundles app dmg
+          fi
 
       - name: Verify both Mac architectures, app signature and disk image
         if: runner.os == 'macOS'
