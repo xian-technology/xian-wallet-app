@@ -2,7 +2,66 @@
 :root { color-scheme: light dark; }
 body { background: Canvas; }
 #root { max-width: 580px; margin-inline: auto; }
-[role="button"]:focus-visible, [role="tab"]:focus-visible, input:focus-visible, textarea:focus-visible {
-  outline: 2px solid Highlight;
-  outline-offset: -2px;
+
+/* Leave the system focus and scroll indicators in high contrast mode. */
+@media (forced-colors: none) {
+  /* Rows sit inside clipped groups. Inset the keyboard ring and let
+     pills and icon buttons keep their own radii. */
+  :where(button, a, [role="button"], [role="link"]):where(:focus-visible) {
+    border-radius: 17px;
+  }
+  :is(button, a, [role="button"], [role="link"]):focus-visible {
+    outline: 1.5px solid #808080;
+    outline-offset: -5px;
+  }
+
+  /* Unpadded text actions such as Manage have no room inside the label. */
+  button:not([aria-label]):has(> :only-child):focus-visible {
+    border-radius: 5px;
+    outline-offset: 3px;
+  }
+
+  /* Keep focus clear of the icon and label in the compact tab bar. */
+  [role="tab"]:focus-visible { outline: none; }
+  [role="tab"]:focus-visible::before, [role="tab"]:focus-visible::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+  }
+  [role="tab"]:focus-visible::before {
+    top: 0;
+    height: 3px;
+    width: 26px;
+    border-radius: 4px;
+    background: CanvasText;
+  }
+  [role="tab"]:focus-visible::after {
+    inset: 3px 8px;
+    border-radius: 14px;
+    background: color-mix(in srgb, CanvasText 9%, transparent);
+  }
+
+  /* Input and TradeSide draw the focus border around the whole field. */
+  input:not([type="checkbox"]):focus, textarea:focus { outline: none; }
+  div:has(> [role="switch"]:focus-visible) {
+    border-radius: 999px;
+    outline: 1.5px solid #808080;
+    outline-offset: 3px;
+  }
+  div:has(> [role="switch"]) > [role="switch"]:focus-visible { outline: none; }
+
+  /* Transparent edges keep the drag target wider than the visible thumb. */
+  ::-webkit-scrollbar { width: 8px; height: 8px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-button { display: none; }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, CanvasText 30%, transparent) padding-box;
+    border: 2px solid transparent;
+    border-radius: 10px;
+    min-height: 32px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: color-mix(in srgb, CanvasText 53%, transparent);
+    border-width: 1px;
+  }
 }

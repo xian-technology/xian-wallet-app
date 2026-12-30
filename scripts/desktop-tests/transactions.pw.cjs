@@ -63,7 +63,13 @@ test("load contract methods, reject invalid chi, review and sign the chosen argu
 test("quote a swap, grant an allowance, then separately review and sign the swap", async ({ desktop, page }) => {
   const sent = await openFundedAccount(page, desktop, market);
   await page.getByRole("button", { name: /Swap/ }).click();
-  await page.getByLabel("You pay", { exact: true }).fill("2");
+  const amount = page.getByLabel("You pay", { exact: true });
+  const panel = amount.locator("../..");
+  const idle = await panel.evaluate(el => getComputedStyle(el).borderColor);
+  await amount.fill("2");
+  await expect(panel).not.toHaveCSS("border-color", idle);
+  await amount.blur();
+  await expect(panel).toHaveCSS("border-color", idle);
   await click(page, "Approve XIAN");
   await expect(page.getByText("Review swap", { exact: true })).toBeVisible();
   expect(sent).toMatchObject([{ sender, contract: "currency", function: "approve", kwargs: { to: "con_dex" } }]);

@@ -17,6 +17,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- **Desktop focus follows the shape of the controls.** Passwords have one
+  focus border around the whole field. Long pages have a slim scrollbar, and
+  the background logo no longer makes a short lock screen scroll.
 - **Screen readers identify the desktop wallet by name.** The window keeps the
   title Xian Wallet and decorative icons stay out of button and tab names.
 - **The wallet notices when its network is gone.** After the first answer it took a node for

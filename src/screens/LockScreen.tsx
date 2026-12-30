@@ -14,7 +14,7 @@ import { useAppState } from "../lib/use-app-state";
 import { useWallet } from "../lib/wallet-context";
 import { errorTap, successTap } from "../lib/haptics";
 import { getBiometricStatus } from "../lib/biometrics";
-import { useColors } from "../theme";
+import { GUTTER, useColors } from "../theme";
 
 const MAX_BIOMETRIC_UNLOCK_FAILURES = 5;
 
@@ -185,7 +185,8 @@ export function LockScreen() {
         }
       >
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 16 }}>
-          <Watermark size={420} style={{ top: -40, right: -150 }} />
+          {/* Clip only the decoration so it cannot make a short window scroll. */}
+          <Watermark size={420} style={{ top: -40, right: -150, bottom: -GUTTER, overflow: "hidden" }} />
           {waiting ? <Pulse>{seal}</Pulse> : seal}
           <Txt kind="display" style={{ marginTop: 8 }}>Xian Wallet</Txt>
           <Txt tone="muted" center>

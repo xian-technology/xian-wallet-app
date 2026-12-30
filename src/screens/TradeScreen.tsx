@@ -1,7 +1,7 @@
 import { fixedUnits } from "@xian-tech/dex";
 import { fixed } from "@xian-tech/client";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Animated, Keyboard, Pressable, TextInput, View } from "react-native";
+import { Animated, Keyboard, Platform, Pressable, TextInput, View } from "react-native";
 
 import { Banner, Statement, type Tone } from "../components/Banner";
 import { Button } from "../components/Button";
@@ -716,8 +716,9 @@ function TradeSide({ label, token, tracked, amount, onAmountChange, onMax, onSel
   const styles = useStyles();
   const scheme = useScheme();
   const symbol = tokenSymbol(token) || "Token";
+  const [focused, setFocused] = useState(false);
   return (
-    <View style={[styles.side, onAmountChange && styles.sideEditable]}>
+    <View style={[styles.side, onAmountChange && styles.sideEditable, focused && { borderColor: colors.ink }]}>
       <View style={styles.sideHead}>
         {/* Android cuts the last word of a label that has only the room it asked for. */}
         <Txt kind="label" tone="muted" style={{ flex: 1 }}>{label}</Txt>
@@ -728,6 +729,8 @@ function TradeSide({ label, token, tracked, amount, onAmountChange, onMax, onSel
           accessibilityLabel={label}
           value={amount}
           onChangeText={onAmountChange}
+          onFocus={() => setFocused(Platform.OS === "web")}
+          onBlur={() => setFocused(false)}
           editable={onAmountChange !== undefined}
           placeholder="0.00"
           placeholderTextColor={colors.muted}
