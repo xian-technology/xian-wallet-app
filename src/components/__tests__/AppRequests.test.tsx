@@ -141,8 +141,7 @@ describe("AppRequests", () => {
       expect(screen.getByText("Auto-approve any currency.transfer")).toBeTruthy()
     );
 
-    const switches = screen.getAllByRole("switch");
-    await fireEvent(switches[1], "valueChange", true);
+    await fireEvent(screen.getByLabelText("Auto-approve any currency.transfer"), "valueChange", true);
     await fireEvent.press(screen.getByText("Approve"));
 
     expect(screen.getByText("Enable broad auto-approval?")).toBeTruthy();
@@ -417,13 +416,17 @@ describe("AppRequests", () => {
   };
   const FIRST = { ...REQUEST, id: 20, trustSuggestion: SUGGESTION };
   const NEXT = { ...REQUEST, id: 21, trustSuggestion: SUGGESTION };
-  const on = (screen: Awaited<ReturnType<typeof render>>) => screen.getAllByRole("switch").map((entry) => entry.props.value);
+  const switches = (screen: Awaited<ReturnType<typeof render>>) =>
+    [SUGGESTION.label, SUGGESTION.broadLabel].map((label) => screen.getByLabelText(label));
+  // React Native uses the value prop on iOS and the on prop on Android.
+  const on = (screen: Awaited<ReturnType<typeof render>>) =>
+    switches(screen).map(({ props }) => props.value ?? props.on);
 
   it.each([[0, "Approve", "exact"], [1, "Enable", "any"]])("does not carry rule %s over to the next request", async (index, yes, trust) => {
     stateWith({ requests: [FIRST, NEXT] });
     mockApproveWalletConnectRequest.mockImplementation(async () => stateWith({ requests: [NEXT] }));
     const screen = await renderQuestion();
-    await fireEvent(screen.getAllByRole("switch")[index], "valueChange", true);
+    await fireEvent(switches(screen)[index], "valueChange", true);
     expect(on(screen)).toEqual([index === 0, index === 1]);
     await fireEvent.press(screen.getByText("Approve"));
     if (yes === "Enable") {
@@ -470,8 +473,8 @@ describe("AppRequests", () => {
   it("takes a rule back when it is switched off again", async () => {
     stateWith({ requests: [FIRST] });
     const screen = await renderQuestion();
-    await fireEvent(screen.getAllByRole("switch")[0], "valueChange", true);
-    await fireEvent(screen.getAllByRole("switch")[0], "valueChange", false);
+    await fireEvent(switches(screen)[0], "valueChange", true);
+    await fireEvent(switches(screen)[0], "valueChange", false);
     expect(on(screen)).toEqual([false, false]);
   });
 

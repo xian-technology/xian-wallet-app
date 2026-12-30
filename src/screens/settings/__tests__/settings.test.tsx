@@ -131,7 +131,10 @@ describe("the settings root", () => {
     const screen = await render(<SettingsScreen navigation={nav} route={route()} />);
     const toggle = await screen.findByLabelText("Face ID unlock");
     await fireEvent(toggle, "valueChange", true);
-    await waitFor(() => expect(screen.getByLabelText("Face ID unlock").props.value).toBe(true));
+    await waitFor(() => {
+      const { value, on } = screen.getByLabelText("Face ID unlock").props;
+      expect(value ?? on).toBe(true);
+    });
     expect(controller.enableBiometricUnlock).toHaveBeenCalledTimes(1);
     await fireEvent(screen.getByLabelText("Face ID unlock"), "valueChange", false);
     await waitFor(() => expect(controller.disableBiometricUnlock).toHaveBeenCalledTimes(1));
@@ -141,7 +144,8 @@ describe("the settings root", () => {
     mockBiometrics.mockResolvedValue({ available: false, enrolled: false, label: "Face ID", reason: "Set up Face ID first." });
     const screen = await render(<SettingsScreen navigation={nav} route={route()} />);
     expect(await screen.findByText("Set up Face ID first.")).toBeTruthy();
-    expect(screen.getByLabelText("Face ID unlock").props.disabled).toBe(true);
+    const { disabled, enabled } = screen.getByLabelText("Face ID unlock").props;
+    expect(disabled === true || enabled === false).toBe(true);
   });
 
   it("locks the wallet", async () => {

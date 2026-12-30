@@ -267,7 +267,9 @@ describe("a wallet that was somewhere else", () => {
     await restart();
     await press("Settings");
     await press("Remove wallet");
-    await press("Remove wallet");
+    // On Android the screen title comes after the confirmation button.
+    await see("Cancel");
+    await fireEvent.press(app.getByRole("button", { name: "Remove wallet" }));
 
     await open("Backup file");
     onThePhone(file);

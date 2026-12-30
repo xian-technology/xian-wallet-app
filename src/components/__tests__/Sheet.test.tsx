@@ -48,6 +48,8 @@ afterEach(async () => {
 });
 
 describe("two sheets on iOS", () => {
+  beforeEach(() => { Platform.OS = "ios"; });
+
   it("take turns: the newest comes when the other one is off the screen, which returns after it", async () => {
     await render(<Two page />);
     expect(shown()).toEqual(["page"]);
@@ -115,7 +117,8 @@ it("lie on top of each other on Android", async () => {
   expect(shown()).toEqual(["page", "request"]);
 });
 
-it("an answer waits from the moment its question can be seen", async () => {
+it.each(["ios", "android"] as const)("on %s an answer waits from the moment its question can be seen", async (os) => {
+  Platform.OS = os;
   const question = (page: boolean) => (
     <>
       <Sheet visible={page} title="Page"><Txt>page</Txt></Sheet>
@@ -124,7 +127,8 @@ it("an answer waits from the moment its question can be seen", async () => {
   );
   await render(<Two page />);
   await screen.rerender(<>{question(true)}</>);
-  await wait(1000);
+  // Android stacks both sheets immediately. Only iOS waits for the page to leave.
+  if (os === "ios") await wait(1000);
   const approve = () => screen.getByRole("button", { name: "Approve" });
   expect(approve()).toBeDisabled();
   await wait(500);
