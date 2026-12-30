@@ -170,6 +170,15 @@ jobs:
         working-directory: xian-wallet-mobile
         run: cargo test --release --locked --manifest-path src-tauri/Cargo.toml
 
+      - name: Install and exercise the wallet on the Windows desktop
+        if: runner.os == 'Windows'
+        working-directory: xian-wallet-mobile
+        shell: powershell
+        timeout-minutes: 5
+        run: |
+          ./scripts/windows-tests/offline.ps1
+          node scripts/windows-tests/online.cjs
+
       - name: Exercise the packaged UI in Chromium and WebKit
         if: runner.os == 'Linux'
         working-directory: xian-wallet-mobile

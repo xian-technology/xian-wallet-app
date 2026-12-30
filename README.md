@@ -240,10 +240,17 @@ npx playwright install chromium webkit
 npm run desktop:test
 ```
 
-In the native app, also check file dialogs, opening links, and password unlock
-after a restart with a disposable wallet. The desktop CI jobs build test
-packages for each operating system. Public distribution requires separate
-signing and release checks, including macOS notarization.
+CI builds packages for each operating system. On a fresh GitHub-hosted Windows
+runner, it installs the NSIS package and drives the app through Windows UI
+Automation. It checks creation, lock and restart, clipboard, native backup
+dialogs, restore and removal. It then imports a public test account and
+checks the reviewed transfer against the transaction received by a simulated
+node on loopback. These tests take over the keyboard and clipboard and run
+only on disposable hosted runners.
+
+Also check opening links and native dialogs on each target system with a
+disposable wallet. Public distribution requires separate signing and release
+checks, including macOS notarization.
 
 CI and release builds fail on an npm advisory of any severity, development
 dependencies included.

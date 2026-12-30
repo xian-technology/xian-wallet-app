@@ -33,9 +33,8 @@ function read(url, values) {
   } };
 }
 
-// Intercept the SDK's transport at the webview boundary. Collect the bytes
-// actually submitted so assertions exercise review, signing and encoding.
-async function openFundedAccount(page, desktop, extra = {}) {
+// Both the browser interception and the Windows loopback server use this node.
+function rpcFixture(extra = {}) {
   const values = {
     "/get/_accounts.policy": { version: 2, transition_chi: 1000, enrollment_open: true },
     ["/get/currency.balances:" + sender]: { __fixed__: "100" },
@@ -45,13 +44,9 @@ async function openFundedAccount(page, desktop, extra = {}) {
     ...extra
   };
   const sent = [];
-  await page.route("http://127.0.0.1:26657/**", async route => {
-    const headers = { "Access-Control-Allow-Origin": "*" };
-    const request = route.request();
-    if (!request.postData()) {
-      return route.fulfill({ json: { result: read(new URL(request.url()), values) }, headers });
-    }
-    const { id, params } = request.postDataJSON();
+  function respond(url, body) {
+    if (!body) return { result: read(url, values) };
+    const { id, params } = body;
     const wire = Buffer.from(params.tx, "base64");
     const tx = decodeSubmittedTransaction(wire, "xian_vm_v2").payload;
     sent.push(tx);
@@ -60,7 +55,17 @@ async function openFundedAccount(page, desktop, extra = {}) {
       values[`/get/currency.approvals:${sender}:${tx.kwargs.to}`] = tx.kwargs.amount;
     }
     const hash = createHash("sha256").update(wire).digest("hex").toUpperCase();
-    return route.fulfill({ json: { id, jsonrpc: "2.0", result: { code: 0, hash } }, headers });
+    return { id, jsonrpc: "2.0", result: { code: 0, hash } };
+  }
+  return { sent, respond };
+}
+
+async function openFundedAccount(page, desktop, extra) {
+  const { sent, respond } = rpcFixture(extra);
+  await page.route("http://127.0.0.1:26657/**", route => {
+    const request = route.request();
+    const json = respond(new URL(request.url()), request.postDataJSON());
+    return route.fulfill({ json, headers: { "Access-Control-Allow-Origin": "*" } });
   });
   await desktop.open();
   await click(page, "I already have a wallet");
@@ -72,4 +77,4 @@ async function openFundedAccount(page, desktop, extra = {}) {
   return sent;
 }
 
-module.exports = { openFundedAccount, sender, recipient };
+module.exports = { openFundedAccount, sender, recipient, rpcFixture, phrase };
