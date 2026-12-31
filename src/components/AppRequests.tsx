@@ -231,37 +231,30 @@ function BroadTrustQuestion({ suggestion, busy, onCancel, onEnable }: BroadTrust
   );
 }
 
-function SignatureQuestion({ request, sync }: { request?: DappSessionRequest; sync: () => void }) {
+function SignatureQuestion({ request, sync }: { request: DappSessionRequest; sync: () => void }) {
   const { busy, run } = useAnswer(sync);
   const [scope, setScope] = useState<XianDappPolicyArgumentScope | null>(null);
   const [confirmingBroad, setConfirmingBroad] = useState(false);
 
-  useEffect(() => {
-    setScope(null);
-    setConfirmingBroad(false);
-  }, [request?.id]);
-
-  const reject = () => { if (request) void run(() => rejectWalletConnectRequest(request.id)); };
-  const sign = () => {
-    if (request) void run(() => approveWalletConnectRequest(request.id, { trust: scope ?? undefined }), "Request approved.");
-  };
+  const reject = () => void run(() => rejectWalletConnectRequest(request));
+  const sign = () => void run(() => approveWalletConnectRequest(request, { trust: scope ?? undefined }), "Request approved.");
   return (
     <>
       <AppDialog
-        visible={request !== undefined && !confirmingBroad}
-        title={request?.payout?.title ?? "Approve request?"}
-        message={request && [`${request.sessionName} asks for your signature.`, request.payout?.description].filter(Boolean).join(" ")}
+        visible={!confirmingBroad}
+        title={request.payout?.title ?? "Approve request?"}
+        message={[`${request.sessionName} asks for your signature.`, request.payout?.description].filter(Boolean).join(" ")}
         onRequestClose={reject}
         actions={[
           { title: "Reject", variant: "secondary", onPress: reject, disabled: busy },
-          { title: "Approve", variant: "sign", onPress: scope === "any" ? () => setConfirmingBroad(true) : sign, loading: busy, askedFor: request?.id }
+          { title: "Approve", variant: "sign", onPress: scope === "any" ? () => setConfirmingBroad(true) : sign, loading: busy, askedFor: request.id }
         ]}
       >
-        {request && <SignatureFacts request={request} scope={scope} onChange={setScope} />}
+        <SignatureFacts request={request} scope={scope} onChange={setScope} />
       </AppDialog>
 
       <BroadTrustQuestion
-        suggestion={confirmingBroad ? request?.trustSuggestion : undefined}
+        suggestion={confirmingBroad ? request.trustSuggestion : undefined}
         busy={busy}
         onCancel={() => setConfirmingBroad(false)}
         onEnable={sign}
@@ -274,6 +267,7 @@ function SignatureQuestion({ request, sync }: { request?: DappSessionRequest; sy
 export function AppRequests() {
   const { showToast, refreshBalances, notifyActivityChanged, upgrade } = useWallet();
   const [{ proposals, requests, sessions }, sync] = useWalletConnect();
+  const request = requests[0];
 
   useEffect(() => onSiteTransactionSettled(() => {
     void refreshBalances();
@@ -295,7 +289,7 @@ export function AppRequests() {
   return (
     <>
       <ConnectionQuestion proposal={proposals[0]} sessions={sessions} sync={sync} />
-      <SignatureQuestion request={requests[0]} sync={sync} />
+      {request && <SignatureQuestion key={`${request.topic}:${request.id}`} request={request} sync={sync} />}
     </>
   );
 }

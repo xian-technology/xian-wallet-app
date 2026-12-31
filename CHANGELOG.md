@@ -8,6 +8,15 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- WalletConnect separates reviews from sites that use the same request ID
+  and handles simultaneous deliveries of one request once. Each review
+  gets its own tap delay and trust choice.
+- WalletConnect checks the sender a site names before preparing a transaction
+  or sending a call. A saved rule stays with the approved account and chain
+  if you switch wallets before the site receives its answer.
+- When the wallet cannot read or save its WalletConnect transaction record,
+  an automatic rule asks for manual approval. The wallet retries saving
+  manual transaction hashes on the next write.
 - Activity keeps private payment records and node messages out of pending,
   failed and indexed payment details. The next local journal update removes
   these fields from older entries without changing payment recovery data.

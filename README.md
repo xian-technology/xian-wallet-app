@@ -138,6 +138,12 @@ with the hash of what it signed. Without one the transaction stays pending and t
 review cannot send again. Check Activity for the outcome. If you need another
 transaction, choose **Edit** and review it again.
 
+**WalletConnect retries.** If the wallet cannot read or save its record of
+site transactions, it asks you to review the request even when you have an
+automatic rule. A manual approval can still send. The wallet keeps that
+hash in memory until a later save succeeds. If the wallet restarts before
+then, check Activity before approving a repeated request.
+
 **Nonces.** Screens and WalletConnect share the SDK's automatic nonces for each
 network, including the pause after an uncertain send.
 
@@ -190,7 +196,10 @@ network with older rules, and files that hold only recovery keys, are left to th
   check the encryption parameters before they derive a key.
 - **Dapp authority is explicit.** WalletConnect grants exactly the methods shown for
   approval, on the active chain, and rechecks the session before every
-  request. Signed messages are bound to the chain and account.
+  request. Each app has its own request IDs. A repeated delivery shares the
+  original review, and a call that names an expected sender must match the
+  session account. A rule you save stays with that account and chain.
+  Signed messages are bound to the chain and account.
 - **The SDK lives elsewhere.** Wire formats, RPC contracts and signing come from
   `xian-js`. Changes to them land there first.
 - **Red means attention.** It is kept for signing and for what needs the user; other

@@ -40,7 +40,7 @@ jest.mock("../../lib/walletconnect", () => ({
   getWalletConnectState: () => mockGetWalletConnectState(),
   initializeWalletConnect: jest.fn(async () => undefined),
   rejectWalletConnectProposal: (id: number) => mockRejectProposal(id),
-  rejectWalletConnectRequest: (id: number) => mockRejectRequest(id),
+  rejectWalletConnectRequest: (request: unknown) => mockRejectRequest(request),
   onSiteRefused: (listener: (reason: string) => void) => { mockRefused = listener; return () => undefined; },
   onSiteTransactionSettled: (listener: () => void) => mockOnSettled(listener),
   openWalletConnectLinks: (onError: (error: unknown) => void) => mockOpenLinks(onError),
@@ -158,7 +158,7 @@ describe("AppRequests", () => {
     await fireEvent.press(screen.getByText("Enable"));
 
     await waitFor(() =>
-      expect(mockApproveWalletConnectRequest).toHaveBeenCalledWith(7, {
+      expect(mockApproveWalletConnectRequest).toHaveBeenCalledWith(expect.objectContaining({ id: 7 }), {
         trust: "any",
       })
     );
@@ -301,7 +301,7 @@ describe("AppRequests", () => {
     stateWith({ requests: [REQUEST] });
     const request = await renderQuestion();
     await fireEvent.press(request.getByText("Reject"));
-    await waitFor(() => expect(mockRejectRequest).toHaveBeenCalledWith(12));
+    await waitFor(() => expect(mockRejectRequest).toHaveBeenCalledWith(REQUEST));
     expect(mockApproveProposal).not.toHaveBeenCalled();
     expect(mockApproveWalletConnectRequest).not.toHaveBeenCalled();
   });
@@ -329,7 +329,7 @@ describe("AppRequests", () => {
     const screen = await renderQuestion();
     await fireEvent.press(screen.getByText("Approve"));
     await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith("Request approved.", "success", {}));
-    expect(mockApproveWalletConnectRequest).toHaveBeenCalledWith(12, { trust: undefined });
+    expect(mockApproveWalletConnectRequest).toHaveBeenCalledWith(REQUEST, { trust: undefined });
 
     mockApproveWalletConnectRequest.mockImplementation(async () => { throw new Error("Node is away"); });
     await fireEvent.press(screen.getByText("Approve"));
@@ -433,13 +433,24 @@ describe("AppRequests", () => {
       expect(screen.queryByText("Approve request?")).toBeNull();
       await fireEvent.press(screen.getByText("Enable"));
     }
-    await waitFor(() => expect(mockApproveWalletConnectRequest).toHaveBeenCalledWith(20, { trust }));
+    await waitFor(() => expect(mockApproveWalletConnectRequest).toHaveBeenCalledWith(FIRST, { trust }));
 
     await waitFor(() => expect(on(screen)).toEqual([false, false]));
     expect(screen.queryByText("Enable broad auto-approval?")).toBeNull();
     await readFor(500);
     await fireEvent.press(screen.getByText("Approve"));
-    await waitFor(() => expect(mockApproveWalletConnectRequest).toHaveBeenLastCalledWith(21, { trust: undefined }));
+    await waitFor(() => expect(mockApproveWalletConnectRequest).toHaveBeenLastCalledWith(NEXT, { trust: undefined }));
+  });
+
+  it("restarts the trust choice and tap delay when another site uses the same ID", async () => {
+    stateWith({ requests: [FIRST] });
+    const screen = await renderQuestion();
+    await fireEvent(switches(screen)[0], "valueChange", true);
+    stateWith({ requests: [{ ...FIRST, topic: "other", sessionName: "Other" }] });
+    await act(async () => { mockSubscriber(); });
+    expect(on(screen)).toEqual([false, false]);
+    await fireEvent.press(screen.getByText("Approve"));
+    expect(mockApproveWalletConnectRequest).not.toHaveBeenCalled();
   });
 
   const LATER = { ...PROPOSAL, id: 4 };

@@ -81,6 +81,9 @@ jest.mock(
   () => ({
     // Reading a request and the parts about the treasury are the real ones.
     ...jest.requireActual<object>("../../../node_modules/@xian-tech/provider/dist/treasury.js"),
+    assertExpectedSender: jest.requireActual<typeof import("@xian-tech/provider")>(
+      "../../../node_modules/@xian-tech/provider/dist/provider.js"
+    ).assertExpectedSender,
     createXianDappPolicyForRequest: jest.fn(() => null),
     findMatchingXianDappPolicy: jest.fn(() => ({ matched: false })),
     parseXianDappAction: jest.requireActual<{ parseXianDappAction: unknown }>("../../../node_modules/@xian-tech/provider/dist/permissions.js").parseXianDappAction,
@@ -330,13 +333,105 @@ describe("WalletConnect request resolution", () => {
     mockActivity.makeLocalActivityTx.mockClear();
   });
 
+  function deliverIntent(id: number, topic: string, method: string, intent: Record<string, unknown>) {
+    mockHandlers.get("session_request")?.({
+      id, topic, params: { chainId: `xian:${MOCK_CHAIN_ID}`, request: { method, params: [{ intent }] } },
+    });
+  }
+
+  it.each(["xian_sendCall", "xian_prepareTransaction"])(
+    "declines %s for another sender before estimating or opening a review", async method => {
+      await initializeWalletConnect();
+      const id = nextRequestId++;
+      deliverIntent(id, "topic", method, {
+        contract: "currency", function: "transfer", expectedSender: "cc".repeat(32), chi: 10,
+      });
+      await flush();
+      await flush();
+      expect(mockRespondSessionRequest).toHaveBeenCalledWith({
+        topic: "topic", response: { id, error: expect.stringContaining("expected sender") },
+      });
+      expect(queuedRequest(id)).toBeUndefined();
+      expect(mockEstimateChi).not.toHaveBeenCalled();
+      expect(mockBroadcast).not.toHaveBeenCalled();
+    }
+  );
+
+  it("keeps a rule with the authorized account and chain when the wallet changes after signing", async () => {
+    const id = await queueSendCall();
+    mockBroadcast.mockImplementation(async () => {
+      mockStorage.loadWalletState.mockImplementation(async () => ({ ...WALLET_STATE, publicKey: "cd".repeat(32) }));
+      mockSigningChainId.mockImplementation(async () => "another-chain");
+      return { txHash: "SENT", submitted: true, admission: "accepted", finalized: false };
+    });
+    try {
+      await approveWalletConnectRequest(queuedRequest(id)!, { trust: "exact" });
+      expect(mockProvider.createXianDappPolicyForRequest).toHaveBeenCalledWith(
+        expect.objectContaining({ account: MOCK_ACCOUNT, chainId: MOCK_CHAIN_ID })
+      );
+    } finally {
+      mockSigningChainId.mockImplementation(async () => MOCK_CHAIN_ID);
+    }
+  });
+
+  it("keeps approvals with equal request IDs separate across two sites", async () => {
+    const id = await queueSendCall();
+    const first = queuedRequest(id);
+    mockOtherSessions.other = { topic: "other", expiry: mockExpiry, peer: { metadata: { name: "Other" } } };
+    try {
+      deliverIntent(id, "other", "xian_sendCall", { contract: "currency", function: "transfer", chi: 10 });
+      await flush();
+      await flush();
+      const reviews = getWalletConnectState().requests.filter(entry => entry.id === id);
+      expect(reviews.map(entry => entry.topic)).toEqual(["topic", "other"]);
+      expect(reviews[0]).toBe(first);
+      await rejectWalletConnectRequest(reviews[1]);
+      expect(mockRespondSessionRequest).toHaveBeenLastCalledWith(expect.objectContaining({ topic: "other" }));
+      expect(queuedRequest(id)).toBe(first);
+      mockBroadcast.mockImplementation(async () => ({ submitted: true, admission: "accepted", finalized: false }));
+      await approveWalletConnectRequest(reviews[0]);
+      expect(mockRespondSessionRequest).toHaveBeenLastCalledWith(expect.objectContaining({ topic: "topic" }));
+      expect(mockBroadcast).toHaveBeenCalledTimes(1);
+    } finally {
+      mockHandlers.get("session_request_expire")?.({ id });
+      delete mockOtherSessions.other;
+    }
+  });
+
+  it("does not replace a waiting review on redelivery", async () => {
+    const id = await queueSendCall();
+    const first = queuedRequest(id);
+    deliverIntent(id, "topic", "xian_sendCall", { contract: "currency", function: "transfer", chi: 10 });
+    await flush();
+    await flush();
+    expect(queuedRequest(id)).toBe(first);
+  });
+
+  it("runs one automatic send for simultaneous deliveries of one request", async () => {
+    await initializeWalletConnect();
+    const id = nextRequestId++;
+    mockProvider.findMatchingXianDappPolicy.mockReturnValue({ matched: true, policy: { id: "rule" } });
+    mockBroadcast.mockImplementation(async () => ({ txHash: "SENT", submitted: true, admission: "accepted", finalized: false }));
+    try {
+      for (let i = 0; i < 2; i++) deliverIntent(id, "topic", "xian_sendCall", {
+        contract: "currency", function: "transfer", expectedSender: MOCK_ACCOUNT, chi: 10,
+      });
+      await waitForAnswer();
+      await flush();
+      expect(mockBroadcast).toHaveBeenCalledTimes(1);
+      expect(mockRespondSessionRequest).toHaveBeenCalledTimes(1);
+    } finally {
+      mockProvider.findMatchingXianDappPolicy.mockReturnValue({ matched: false });
+    }
+  });
+
   it("refuses an intent for another chain even when the WalletConnect session chain is approved", async () => {
     const id = await queueSendCall({
       contract: "currency", function: "transfer", kwargs: { to: "bob", amount: 5 },
       chi: 1000, chainId: "another-chain"
     });
     mockBroadcast.mockImplementation(async () => ({ submitted: true, admission: "accepted", finalized: false }));
-    await expect(approveWalletConnectRequest(id)).rejects.toThrow("intent chain does not match");
+    await expect(approveWalletConnectRequest(queuedRequest(id)!)).rejects.toThrow("intent chain does not match");
     expect(mockBroadcast).not.toHaveBeenCalled();
   });
 
@@ -404,7 +499,7 @@ describe("WalletConnect request resolution", () => {
       const id = await queueSendCall(TRANSFER, undefined, false, inSeconds(60));
       const clock = jest.spyOn(Date, "now").mockReturnValue(Date.now() + 61_000);
       try {
-        await expect(approveWalletConnectRequest(id)).rejects.toThrow("expired");
+        await expect(approveWalletConnectRequest(queuedRequest(id)!)).rejects.toThrow("expired");
       } finally {
         clock.mockRestore();
       }
@@ -424,7 +519,7 @@ describe("WalletConnect request resolution", () => {
 
   it("tells the site of a no in the words and with the code of the browser wallet", async () => {
     const id = await queueSendCall();
-    await rejectWalletConnectRequest(id);
+    await rejectWalletConnectRequest(queuedRequest(id)!);
     expect(mockRespondSessionRequest.mock.calls).toEqual([[
       { topic: "topic", response: { id, error: { code: 4100, message: "user rejected the request" } } }
     ]]);
@@ -435,11 +530,11 @@ describe("WalletConnect request resolution", () => {
     const broadcast = deferred<unknown>();
     mockBroadcast.mockImplementation(() => broadcast.promise);
 
-    const approval = approveWalletConnectRequest(id);
+    const approval = approveWalletConnectRequest(queuedRequest(id)!);
     await flush();
     expect(mockBroadcast).toHaveBeenCalledTimes(1);
 
-    await rejectWalletConnectRequest(id);
+    await rejectWalletConnectRequest(queuedRequest(id)!);
     broadcast.resolve({ txHash: "HASH", submitted: true, admission: "accepted", finalized: false });
     await approval;
 
@@ -460,7 +555,7 @@ describe("WalletConnect request resolution", () => {
       throw new Error("local storage is full");
     });
 
-    await approveWalletConnectRequest(id);
+    await approveWalletConnectRequest(queuedRequest(id)!);
 
     expect(mockRespondSessionRequest).toHaveBeenCalledWith({
       topic: "topic",
@@ -475,7 +570,7 @@ describe("WalletConnect request resolution", () => {
     mockReceiptWithin.mockImplementationOnce(() => receipt.promise);
     mockBroadcast.mockImplementation(async () => ({ txHash: "SENT", submitted: true, admission: "accepted", finalized: false }));
 
-    await approveWalletConnectRequest(await queueSendCall());
+    await approveWalletConnectRequest(queuedRequest(await queueSendCall())!);
     await flush();
     expect(mockReceiptWithin).toHaveBeenLastCalledWith("SENT", 30_000);
     expect(settled).not.toHaveBeenCalled();
@@ -485,13 +580,13 @@ describe("WalletConnect request resolution", () => {
 
     mockReceiptWithin.mockClear();
     mockBroadcast.mockImplementation(async () => ({ txHash: "DONE", submitted: true, admission: "accepted", finalized: true }));
-    await approveWalletConnectRequest(await queueSendCall());
+    await approveWalletConnectRequest(queuedRequest(await queueSendCall())!);
     await flush();
     expect(mockReceiptWithin).not.toHaveBeenCalled();
     expect(settled).toHaveBeenCalledTimes(2);
 
     stop();
-    await approveWalletConnectRequest(await queueSendCall());
+    await approveWalletConnectRequest(queuedRequest(await queueSendCall())!);
     await flush();
     expect(settled).toHaveBeenCalledTimes(2);
   });
@@ -502,13 +597,13 @@ describe("WalletConnect request resolution", () => {
     ["refused by the node", { submitted: false, admission: "unknown", finalized: false }, undefined],
   ])("tells which transaction an approval sent: %s", async (_case, outcome, txHash) => {
     mockBroadcast.mockImplementation(async () => ({ txHash: "SENT", ...outcome }));
-    await expect(approveWalletConnectRequest(await queueSendCall())).resolves.toBe(txHash);
+    await expect(approveWalletConnectRequest(queuedRequest(await queueSendCall())!)).resolves.toBe(txHash);
   });
 
   it("does not call a sent transaction failed because the site could not be told", async () => {
     mockBroadcast.mockImplementation(async () => ({ txHash: "SENT", submitted: true, admission: "accepted", finalized: false }));
     mockRespondSessionRequest.mockImplementationOnce(async () => { throw new Error("relay is away"); });
-    await expect(approveWalletConnectRequest(await queueSendCall())).resolves.toBe("SENT");
+    await expect(approveWalletConnectRequest(queuedRequest(await queueSendCall())!)).resolves.toBe("SENT");
     // An error would make the site send it again.
     expect(mockRespondSessionRequest).toHaveBeenCalledTimes(1);
   });
@@ -529,7 +624,7 @@ describe("WalletConnect request resolution", () => {
     mockBroadcast.mockImplementation(async () => { throw new Error("the app was closed"); });
     mockRespondSessionRequest.mockImplementationOnce(async () => { throw new Error("relay is away"); });
     const id = await queueSendCall();
-    await expect(approveWalletConnectRequest(id)).rejects.toThrow();
+    await expect(approveWalletConnectRequest(queuedRequest(id)!)).rejects.toThrow();
     mockProvider.findMatchingXianDappPolicy.mockImplementationOnce(() => ({ matched, policy: { id: "rule" } }));
 
     await again(id);
@@ -557,7 +652,7 @@ describe("WalletConnect request resolution", () => {
     mockBroadcast.mockImplementation(async () => { throw new Error("the app was closed"); });
     mockRespondSessionRequest.mockImplementationOnce(async () => { throw new Error("relay is away"); });
     await handOver();
-    await expect(approveWalletConnectRequest(id)).rejects.toThrow();
+    await expect(approveWalletConnectRequest(queuedRequest(id)!)).rejects.toThrow();
 
     await handOver();
 
@@ -568,11 +663,37 @@ describe("WalletConnect request resolution", () => {
     } });
   });
 
+  it.each(["read", "write"])("asks for manual review when an automatic send cannot %s its replay record", async operation => {
+    await initializeWalletConnect();
+    const id = nextRequestId++;
+    const journal = operation === "read" ? mockStorage.loadSentForSite : mockStorage.saveSentForSite;
+    journal.mockImplementationOnce(async () => { throw new Error("storage unavailable"); });
+    mockProvider.findMatchingXianDappPolicy.mockReturnValue({ matched: true, policy: { id: "rule" } });
+    mockBroadcast.mockImplementation(async () => ({ txHash: "SENT", submitted: true, admission: "accepted", finalized: false }));
+    try {
+      deliverIntent(id, "topic", "xian_sendCall", {
+        contract: "currency", function: "transfer", expectedSender: MOCK_ACCOUNT, chi: 10,
+      });
+      await flush();
+      await flush();
+      await flush();
+      expect(mockBroadcast).not.toHaveBeenCalled();
+      expect(mockRespondSessionRequest).not.toHaveBeenCalled();
+      const review = queuedRequest(id);
+      expect(review).toBeDefined();
+      await expect(approveWalletConnectRequest(review!)).resolves.toBe("SENT");
+      expect(mockBroadcast).toHaveBeenCalledTimes(1);
+      expect(mockRespondSessionRequest).toHaveBeenCalledTimes(1);
+    } finally {
+      mockProvider.findMatchingXianDappPolicy.mockReturnValue({ matched: false });
+    }
+  });
+
   it("sends although the transaction cannot be noted, or another site used the same request id", async () => {
     mockStorage.saveSentForSite.mockImplementationOnce(async () => { throw new Error("storage is full"); });
     mockSentForSites.set(`other-site:${nextRequestId}`, "OTHER");
     mockBroadcast.mockImplementation(async () => ({ txHash: "SENT", submitted: true, admission: "accepted", finalized: false }));
-    await expect(approveWalletConnectRequest(await queueSendCall())).resolves.toBe("SENT");
+    await expect(approveWalletConnectRequest(queuedRequest(await queueSendCall())!)).resolves.toBe("SENT");
     expect(mockStorage.loadSentForSite).toHaveBeenLastCalledWith(expect.stringMatching(/^topic:/));
   });
 
@@ -580,7 +701,7 @@ describe("WalletConnect request resolution", () => {
     mockProvider.createXianDappPolicyForRequest.mockReturnValueOnce({ id: "rule" });
     mockStorage.upsertTrustedDappPolicy.mockImplementationOnce(async () => { throw new Error("storage is full"); });
     mockBroadcast.mockImplementation(async () => ({ txHash: "SENT", submitted: true, admission: "accepted", finalized: false }));
-    await expect(approveWalletConnectRequest(await queueSendCall(), { trust: "exact" })).resolves.toBe("SENT");
+    await expect(approveWalletConnectRequest(queuedRequest(await queueSendCall())!, { trust: "exact" })).resolves.toBe("SENT");
     expect(mockRespondSessionRequest).toHaveBeenCalledTimes(1);
   });
 
@@ -601,7 +722,7 @@ describe("WalletConnect request resolution", () => {
       receipt: { success: false, message: "AssertionError('Not enough coins to send.')" },
     }));
 
-    await approveWalletConnectRequest(id);
+    await approveWalletConnectRequest(queuedRequest(id)!);
 
     expect(mockActivity.makeLocalActivityTx).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -618,7 +739,7 @@ describe("WalletConnect request resolution", () => {
       throw new ChainMismatchError("xian-local", "xian-expected");
     });
 
-    await expect(approveWalletConnectRequest(id)).rejects.toThrow("Nothing was signed");
+    await expect(approveWalletConnectRequest(queuedRequest(id)!)).rejects.toThrow("Nothing was signed");
 
     expect(mockBroadcast).not.toHaveBeenCalled();
     expect(mockRespondSessionRequest).toHaveBeenCalledWith(
@@ -644,7 +765,7 @@ describe("WalletConnect request resolution", () => {
     })) as never);
     mockBroadcast.mockImplementation(async () => ({ txHash: "H", submitted: true, admission: "accepted", finalized: false }));
 
-    const approval = approveWalletConnectRequest(id);
+    const approval = approveWalletConnectRequest(queuedRequest(id)!);
 
     if (error) {
       await expect(approval).rejects.toThrow(error);
@@ -680,7 +801,7 @@ describe("WalletConnect request resolution", () => {
     const id = await queueSendCall();
     mockBroadcast.mockImplementation(async () => submission);
 
-    await approveWalletConnectRequest(id);
+    await approveWalletConnectRequest(queuedRequest(id)!);
 
     expect(mockActivity.makeLocalActivityTx).toHaveBeenLastCalledWith(expect.objectContaining(recorded));
   });
@@ -690,7 +811,7 @@ describe("WalletConnect request resolution", () => {
     const result = { txHash: "POOL", submitted: false, admission: "unknown", finalized: false };
     mockBroadcast.mockImplementation(async () => result);
 
-    await approveWalletConnectRequest(id);
+    await approveWalletConnectRequest(queuedRequest(id)!);
 
     expect(mockActivity.makeLocalActivityTx).not.toHaveBeenCalled();
     expect(mockRespondSessionRequest).toHaveBeenCalledWith({ topic: "topic", response: { id, result } });
@@ -701,8 +822,8 @@ describe("WalletConnect request resolution", () => {
     const broadcast = deferred<unknown>();
     mockBroadcast.mockImplementation(() => broadcast.promise);
 
-    const first = approveWalletConnectRequest(id);
-    const second = approveWalletConnectRequest(id);
+    const first = approveWalletConnectRequest(queuedRequest(id)!);
+    const second = approveWalletConnectRequest(queuedRequest(id)!);
     await expect(second).rejects.toThrow("already being processed");
     broadcast.resolve({ txHash: "HASH", submitted: true, admission: "accepted", finalized: false });
     await first;
@@ -716,8 +837,8 @@ describe("WalletConnect request resolution", () => {
     const response = deferred<undefined>();
     mockRespondSessionRequest.mockImplementationOnce(() => response.promise);
 
-    const rejection = rejectWalletConnectRequest(id);
-    await expect(approveWalletConnectRequest(id)).rejects.toThrow("already being processed");
+    const rejection = rejectWalletConnectRequest(queuedRequest(id)!);
+    await expect(approveWalletConnectRequest(queuedRequest(id)!)).rejects.toThrow("already being processed");
     response.resolve(undefined);
     await rejection;
 
@@ -731,7 +852,7 @@ describe("WalletConnect request resolution", () => {
       throw new Error("broadcast failed");
     });
 
-    await expect(approveWalletConnectRequest(id, { trust: "exact" })).rejects.toThrow(
+    await expect(approveWalletConnectRequest(queuedRequest(id)!, { trust: "exact" })).rejects.toThrow(
       "broadcast failed"
     );
 
@@ -743,9 +864,10 @@ describe("WalletConnect request resolution", () => {
   });
 
   it("refuses to approve a request that is not pending", async () => {
-    await initializeWalletConnect();
-
-    await expect(approveWalletConnectRequest(424242)).rejects.toThrow(
+    const id = await queueSendCall();
+    const expired = queuedRequest(id)!;
+    mockHandlers.get("session_request_expire")?.({ id });
+    await expect(approveWalletConnectRequest(expired)).rejects.toThrow(
       "WalletConnect request not found"
     );
     expect(mockBroadcast).not.toHaveBeenCalled();
@@ -884,7 +1006,7 @@ describe("WalletConnect request resolution", () => {
     expect(
       (queuedRequest(id)?.request.params as { intent: Record<string, unknown> }).intent
     ).not.toHaveProperty("chi");
-    await approveWalletConnectRequest(id, { trust: "any" });
+    await approveWalletConnectRequest(queuedRequest(id)!, { trust: "any" });
 
     expect(mockProvider.createXianDappPolicyForRequest).not.toHaveBeenCalled();
     expect(mockStorage.upsertTrustedDappPolicy).not.toHaveBeenCalled();
@@ -897,7 +1019,7 @@ describe("WalletConnect request resolution", () => {
     const policy = { id: "rule-1", maxChi: 5000 };
     mockProvider.createXianDappPolicyForRequest.mockImplementationOnce((() => policy) as never);
 
-    await approveWalletConnectRequest(id, { trust: "exact" });
+    await approveWalletConnectRequest(queuedRequest(id)!, { trust: "exact" });
 
     expect(mockProvider.createXianDappPolicyForRequest).toHaveBeenCalledWith(
       expect.objectContaining({ argumentScope: "exact", origin: expect.any(String) })
@@ -1062,7 +1184,7 @@ describe("WalletConnect request resolution", () => {
   it("approves a non-transaction request with trust requested but creates no rule", async () => {
     const id = await queueRequest({ method: "xian_signMessage", params: { message: "hi" } });
 
-    await approveWalletConnectRequest(id, { trust: "exact" });
+    await approveWalletConnectRequest(queuedRequest(id)!, { trust: "exact" });
 
     expect(mockRespondSessionRequest).toHaveBeenCalledWith({
       topic: "topic",

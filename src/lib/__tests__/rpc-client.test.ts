@@ -252,6 +252,20 @@ describe("XianRpcClient", () => {
     expect(mockSendTx).not.toHaveBeenCalled();
   });
 
+  it("releases the nonce for manual review when recording an automatic send failed", async () => {
+    const tx = { metadata: { signature: "ab".repeat(64) }, payload: {
+      sender: "11".repeat(32), contract: "currency", function: "transfer", kwargs: { to: "bob" }, chain_id: "xian-local", nonce: 8, chi_supplied: 500,
+    } };
+    const client = new XianRpcClient("http://127.0.0.1:26657");
+    mockBroadcastTx.mockImplementation(async () => ({ submitted: true, admission: "accepted", finalized: true }));
+    await expect(client.sendSignedTransaction(tx, {
+      onPreparedTransaction: async () => { throw new Error("storage full"); },
+    })).rejects.toThrow("storage full");
+    expect(mockBroadcastTx).not.toHaveBeenCalled();
+    await expect(client.sendSignedTransaction(tx)).resolves.toMatchObject({ submitted: true });
+    expect(mockBroadcastTx).toHaveBeenCalledTimes(1);
+  });
+
   it("tells the hash of a signed transaction before it goes out", async () => {
     const tx = { metadata: { signature: "ab".repeat(64) }, payload: {
       sender: "11".repeat(32), contract: "currency", function: "transfer", kwargs: { to: "bob" }, chain_id: "xian-local", nonce: 1, chi_supplied: 500

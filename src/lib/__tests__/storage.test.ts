@@ -350,6 +350,27 @@ describe("remembered names", () => {
 });
 
 describe("transactions sent for sites", () => {
+  it("keeps a manual send in memory until the next journal write succeeds", async () => {
+    let saved = JSON.stringify([["other:1", "OLD"]]);
+    mockAsyncStorage.getItem.mockImplementation(async () => saved);
+    mockAsyncStorage.setItem.mockImplementationOnce(async () => { throw new Error("storage full"); });
+    mockAsyncStorage.setItem.mockImplementation(async (...args: unknown[]) => { saved = String(args[1]); });
+    await expect(saveSentForSite("manual:1", "M", "manual")).rejects.toThrow("storage full");
+    await expect(loadSentForSite("manual:1")).resolves.toEqual("M");
+    await expect(loadSentForSite("other:1")).resolves.toEqual("OLD");
+    await saveSentForSite("next:1", "N");
+    expect(JSON.parse(saved)).toEqual([["next:1", "N"], ["manual:1", "M"], ["other:1", "OLD"]]);
+  });
+
+  it("never replaces the site journal when reading it failed", async () => {
+    const before = mockAsyncStorage.setItem.mock.calls.length;
+    mockAsyncStorage.getItem.mockImplementationOnce(async () => { throw new Error("storage unavailable"); });
+    await expect(saveSentForSite("automatic:1", "A", "automatic")).rejects.toThrow("storage unavailable");
+    expect(mockAsyncStorage.setItem.mock.calls).toHaveLength(before);
+    mockAsyncStorage.getItem.mockImplementation(async () => null);
+    await expect(loadSentForSite("automatic:1")).resolves.toBeUndefined();
+  });
+
   it("remembers the newest 50, also when two are saved at once or the record is broken", async () => {
     let saved: string | null = "{";
     (mockAsyncStorage.getItem as jest.Mock).mockImplementation(async () => saved);

@@ -15,6 +15,7 @@ import {
   type TransactionSubmission
 } from "@xian-tech/client";
 import {
+  assertExpectedSender,
   createXianDappPolicyForRequest,
   describeTreasuryPayout,
   findMatchingXianDappPolicy,
@@ -37,6 +38,7 @@ import {
   touchTrustedDappPolicy,
   updateWalletState,
   upsertTrustedDappPolicy,
+  type SiteApproval,
   type StoredWalletState,
 } from "./storage";
 import { parseWatchedAsset } from "./watched-asset";
@@ -159,7 +161,7 @@ const proposalsInFlight = new Set<number>();
 // Requests whose approval or rejection is underway. A request is answered at
 // most once, so a second resolution (double tap, back gesture during approval)
 // must not execute or answer it again.
-const requestsInFlight = new Set<number>();
+const requestsInFlight = new Set<string>();
 
 function configuredProjectId(): string | null {
   const extra = Constants.expoConfig?.extra as
@@ -253,10 +255,6 @@ function jsonSafe(value: unknown): unknown {
     );
   }
   return value;
-}
-
-function txPayload(tx: XianUnsignedTransaction): XianUnsignedTransaction["payload"] {
-  return tx.payload;
 }
 
 async function activeChainIdForState(
@@ -388,22 +386,21 @@ function requireIntentChain(intent: XianTransactionIntent, chainId: string): voi
 }
 
 /** Request ids are unique per site only. */
-const sentForSiteKey = ({ topic, id }: DappSessionRequest): string => `${topic}:${id}`;
+const requestKey = ({ topic, id }: Pick<DappSessionRequest, "topic" | "id">): string => `${topic}:${id}`;
+
+class ManualReviewRequired extends Error {}
 
 async function executeXianRequest(
   pending: DappSessionRequest,
-  expectedChainId?: string,
-  expectedAccount?: string
+  authorization: RequestAuthorization,
+  approval: SiteApproval
 ): Promise<unknown> {
   const { request } = pending;
-  const { state, privateKey, signer, rpc, chainId } = await executionContext(expectedChainId);
-  if (expectedAccount && expectedAccount !== state.publicKey) {
+  const context = await executionContext(authorization.chainId);
+  const { state, signer, rpc, chainId } = context;
+  if (authorization.account !== state.publicKey) {
     throw new Error("WalletConnect session is approved for a different account");
   }
-  // Before it is sent: WalletConnect hands a request without an answer over again at the next start.
-  const onPreparedTransaction = ({ txHash }: PreparedTransaction) =>
-    saveSentForSite(sentForSiteKey(pending), txHash).catch(() => undefined);
-
   switch (request.method) {
     case "xian_requestAccounts":
     case "xian_accounts":
@@ -449,83 +446,6 @@ async function executeXianRequest(
       );
     }
 
-    case "xian_prepareTransaction": {
-      const { intent } = firstParamObject(request.params);
-      const txIntent = intent as XianTransactionIntent;
-      requireIntentChain(txIntent, chainId);
-      return rpc.buildTransaction({
-        sender: state.publicKey,
-        contract: txIntent.contract,
-        function: txIntent.function,
-        kwargs: txIntent.kwargs,
-        chainId,
-        chi: parseXianNumber(txIntent.chi),
-        chiSupplied: parseXianNumber(txIntent.chiSupplied)
-      });
-    }
-
-    case "xian_signTransaction": {
-      const { tx } = firstParamObject(request.params);
-      const unsignedTx = tx as XianUnsignedTransaction;
-      const payload = txPayload(unsignedTx);
-      if (payload.sender !== state.publicKey) {
-        throw new Error("transaction sender does not match the active wallet");
-      }
-      if (payload.chain_id !== chainId) {
-        throw new Error("transaction chain does not match the active wallet chain");
-      }
-      return rpc.signTransaction(privateKey, unsignedTx);
-    }
-
-    case "xian_sendTransaction": {
-      const { tx, mode, waitForTx, timeoutMs, pollIntervalMs } =
-        firstParamObject(request.params);
-      const unsignedTx = tx as XianUnsignedTransaction;
-      const payload = txPayload(unsignedTx);
-      if (payload.sender !== state.publicKey) {
-        throw new Error("transaction sender does not match the active wallet");
-      }
-      if (payload.chain_id !== chainId) {
-        throw new Error("transaction chain does not match the active wallet chain");
-      }
-      const signedTx = await rpc.signTransaction(privateKey, unsignedTx);
-      const result = await rpc.sendSignedTransaction(signedTx, {
-        mode: mode as BroadcastMode | undefined,
-        waitForTx: waitForTx as boolean | undefined,
-        timeoutMs: timeoutMs as number | undefined,
-        pollIntervalMs: pollIntervalMs as number | undefined,
-        onPreparedTransaction
-      });
-      await recordSubmittedTransaction(rpc, state, unsignedTx.payload, result);
-      return result;
-    }
-
-    case "xian_sendCall": {
-      const { intent, mode, waitForTx, timeoutMs, pollIntervalMs } =
-        firstParamObject(request.params);
-      const txIntent = intent as XianTransactionIntent;
-      requireIntentChain(txIntent, chainId);
-      const result = await rpc.sendCall({
-        privateKey,
-        contract: txIntent.contract,
-        function: txIntent.function,
-        kwargs: txIntent.kwargs,
-        chainId,
-        chi: parseXianNumber(txIntent.chi),
-        chiSupplied: parseXianNumber(txIntent.chiSupplied),
-        mode: mode as BroadcastMode | undefined,
-        waitForTx: waitForTx as boolean | undefined,
-        timeoutMs: timeoutMs as number | undefined,
-        pollIntervalMs: pollIntervalMs as number | undefined,
-        onPreparedTransaction
-      });
-      await recordSubmittedTransaction(rpc, state, {
-        sender: state.publicKey, contract: txIntent.contract,
-        function: txIntent.function, kwargs: txIntent.kwargs
-      }, result);
-      return result;
-    }
-
     case "xian_watchAsset": {
       const asset = parseWatchedAsset(firstParamObject(request.params));
       await updateWalletState((current) => ({
@@ -539,14 +459,78 @@ async function executeXianRequest(
     }
 
     default:
-      throw new Error(`unsupported WalletConnect request method: ${request.method}`);
+      return executeTransaction(pending, context, approval);
   }
 }
+
+async function executeTransaction(
+  pending: DappSessionRequest,
+  { state, rpc, privateKey, chainId }: Awaited<ReturnType<typeof executionContext>>,
+  approval: SiteApproval
+): Promise<unknown> {
+  const { method, params } = pending.request;
+  const fields = firstParamObject(params);
+  // Before it is sent: WalletConnect hands a request without an answer over again at the next start.
+  const onPreparedTransaction = ({ txHash }: PreparedTransaction) =>
+    saveSentForSite(requestKey(pending), txHash, approval).catch(() => {
+      if (approval === "automatic") throw new ManualReviewRequired();
+    });
+
+  const options = {
+    mode: fields.mode as BroadcastMode | undefined,
+    waitForTx: fields.waitForTx as boolean | undefined,
+    timeoutMs: fields.timeoutMs as number | undefined,
+    pollIntervalMs: fields.pollIntervalMs as number | undefined,
+    onPreparedTransaction,
+  };
+
+  switch (method) {
+    case "xian_prepareTransaction":
+    case "xian_sendCall": {
+      const intent = fields.intent as XianTransactionIntent;
+      requireIntentChain(intent, chainId);
+      const call = {
+        contract: intent.contract,
+        function: intent.function,
+        kwargs: intent.kwargs,
+        chainId,
+        chi: parseXianNumber(intent.chi),
+        chiSupplied: parseXianNumber(intent.chiSupplied),
+      };
+      if (method === "xian_prepareTransaction") return rpc.buildTransaction({ ...call, sender: state.publicKey });
+      const result = await rpc.sendCall({ ...call, privateKey, ...options });
+      await recordSubmittedTransaction(rpc, state, { ...call, sender: state.publicKey }, result);
+      return result;
+    }
+
+    case "xian_signTransaction":
+    case "xian_sendTransaction": {
+      const unsignedTx = fields.tx as XianUnsignedTransaction;
+      const { payload } = unsignedTx;
+      if (payload.sender !== state.publicKey) {
+        throw new Error("transaction sender does not match the active wallet");
+      }
+      if (payload.chain_id !== chainId) {
+        throw new Error("transaction chain does not match the active wallet chain");
+      }
+      const signedTx = await rpc.signTransaction(privateKey, unsignedTx);
+      if (method === "xian_signTransaction") return signedTx;
+      const result = await rpc.sendSignedTransaction(signedTx, options);
+      await recordSubmittedTransaction(rpc, state, payload, result);
+      return result;
+    }
+
+    default:
+      throw new Error(`unsupported WalletConnect request method: ${method}`);
+  }
+}
+
+type RequestAuthorization = { account: string; chainId: string };
 
 function authorizePendingRequest(
   client: WalletKitClient,
   pending: DappSessionRequest
-): { account: string; chainId: string } {
+): RequestAuthorization {
   const session = client.getActiveSessions()[pending.topic] as
     | WalletConnectSession
     | undefined;
@@ -557,11 +541,17 @@ function authorizePendingRequest(
   if (pending.expiry != null && pending.expiry * 1000 <= Date.now()) {
     throw new Error("This request has expired. Start again from the site.");
   }
-  return authorizeXianWalletConnectRequest({
+  const authorization = authorizeXianWalletConnectRequest({
     namespaces: session.namespaces,
     caipChainId: pending.caipChainId ?? "",
     method: pending.request.method,
   });
+  const { method, params } = pending.request;
+  if (method === "xian_sendCall" || method === "xian_prepareTransaction") {
+    const { intent } = firstParamObject(params);
+    if (isRecord(intent)) assertExpectedSender(intent.expectedSender, authorization.account);
+  }
+  return authorization;
 }
 
 async function approvedNamespacesForProposal(
@@ -763,23 +753,16 @@ async function respondWithError(
   });
 }
 
-async function createPolicyForRequest(
+function createPolicyForRequest(
   pending: DappSessionRequest,
-  argumentScope: XianDappPolicyArgumentScope
-): Promise<XianDappPolicy | null> {
-  if (!hasChi(parseXianDappAction(pending.request)?.chi)) {
-    return null;
-  }
-  const state = await loadWalletState();
-  if (!state) {
-    return null;
-  }
-  const rpc = rpcClientForState(state);
-  const chainId = await activeChainIdForState(state, rpc);
+  argumentScope: XianDappPolicyArgumentScope,
+  { account, chainId }: RequestAuthorization
+): XianDappPolicy | null {
+  if (!hasChi(parseXianDappAction(pending.request)?.chi)) return null;
   return createXianDappPolicyForRequest({
     id: globalThis.crypto.randomUUID(),
     origin: pending.origin,
-    account: state.publicKey,
+    account,
     chainId,
     request: pending.request,
     now: Date.now(),
@@ -795,31 +778,29 @@ async function createPolicyForRequest(
 async function serveRequest(
   client: WalletKitClient,
   pending: DappSessionRequest,
-  afterwards: () => Promise<void>
+  approval: SiteApproval,
+  afterwards: (authorization: RequestAuthorization) => Promise<void>
 ): Promise<string | undefined> {
-  let sent: string | undefined;
   try {
     const authorization = authorizePendingRequest(client, pending);
-    const result = await executeXianRequest(
-      pending,
-      authorization.chainId,
-      authorization.account
-    );
-    sent = sentTransaction(pending.request, result);
-    await respondWithResult(client, pending, result);
+    const result = await executeXianRequest(pending, authorization, approval);
+    const sent = sentTransaction(pending.request, result);
+    await respondWithResult(client, pending, result).catch(error => {
+      if (!sent) throw error;
+    });
+    await afterwards(authorization).catch(() => undefined); // A failed rule means asking again.
+    return sent;
   } catch (error) {
-    if (!sent) {
-      await respondWithError(client, pending, error);
-      throw error;
-    }
+    if (error instanceof ManualReviewRequired) throw error;
+    await respondWithError(client, pending, error);
+    throw error;
   }
-  await afterwards().catch(() => undefined); // A rule that was not saved only means asking again.
-  return sent;
 }
 
 async function tryAutoApproveRequest(
   client: WalletKitClient,
-  pending: DappSessionRequest
+  pending: DappSessionRequest,
+  journalAvailable: boolean
 ): Promise<boolean> {
   try {
     authorizePendingRequest(client, pending);
@@ -827,6 +808,7 @@ async function tryAutoApproveRequest(
     await respondWithError(client, pending, error);
     return true;
   }
+  if (!journalAvailable) return false;
   const material = await loadUnlockedWalletMaterial();
   if (!material) {
     return false;
@@ -852,9 +834,72 @@ async function tryAutoApproveRequest(
   }
 
   const { id } = match.policy;
-  // A failure is the site's to handle: it has its answer.
-  await serveRequest(client, pending, () => touchTrustedDappPolicy(id)).catch(() => undefined);
-  return true;
+  try {
+    await serveRequest(client, pending, "automatic", () => touchTrustedDappPolicy(id));
+    return true;
+  } catch (error) {
+    // All other failures have already been answered. A journal failure precedes broadcast.
+    return !(error instanceof ManualReviewRequired);
+  }
+}
+
+/** WalletConnect can redeliver an unanswered request while it is being prepared. */
+async function receiveRequest(client: WalletKitClient, event: WalletKitTypes.SessionRequest): Promise<void> {
+  const key = requestKey(event);
+  if (requestsInFlight.has(key) || requests.some(entry => requestKey(entry) === key)) return;
+  requestsInFlight.add(key);
+  try {
+    await prepareRequest(client, event);
+  } finally {
+    requestsInFlight.delete(key);
+  }
+}
+
+async function prepareRequest(client: WalletKitClient, event: WalletKitTypes.SessionRequest): Promise<void> {
+  let pending = requestSummary(event);
+  const txHash = await loadSentForSite(requestKey(pending)).catch(() => null);
+  if (txHash) {
+    await respondWithResult(client, pending, { submitted: true, admission: "unknown", finalized: false, txHash });
+    return;
+  }
+  try {
+    authorizePendingRequest(client, pending);
+    if (
+      pending.request.method === "xian_watchAsset" &&
+      parseWatchedAsset(firstParamObject(pending.request.params)).contract === "currency"
+    ) {
+      // The native coin is in every wallet, and no site may rename it.
+      await respondWithResult(client, pending, true);
+      return;
+    }
+    const reason = await signingRefusal(pending.request);
+    if (reason) {
+      announceRefusal(reason);
+      throw new Error(reason);
+    }
+  } catch (error) {
+    await respondWithError(client, pending, error);
+    emitChange();
+    return;
+  }
+  const siteChi = siteChiSendCall(pending.request);
+  try {
+    pending = requestSummary(event, await requestWithEstimatedChi(pending.request));
+    if (siteChi) {
+      pending = { ...pending, ...(await siteChiEstimate(siteChi)) };
+    }
+  } catch (error) {
+    await respondWithError(client, pending, error);
+    emitChange();
+    return;
+  }
+  if (await tryAutoApproveRequest(client, pending, txHash !== null)) {
+    emitChange();
+    return;
+  }
+  pending = { ...pending, payout: await treasuryPayout(pending.request) };
+  requests = [...requests, pending];
+  emitChange();
 }
 
 function attachListeners(client: WalletKitClient): void {
@@ -884,55 +929,7 @@ function attachListeners(client: WalletKitClient): void {
   });
 
   client.on("session_request", (event) => {
-    void (async () => {
-      let pending = requestSummary(event);
-      const txHash = await loadSentForSite(sentForSiteKey(pending));
-      if (txHash) {
-        await respondWithResult(client, pending, { submitted: true, admission: "unknown", finalized: false, txHash });
-        return;
-      }
-      try {
-        authorizePendingRequest(client, pending);
-        if (
-          pending.request.method === "xian_watchAsset" &&
-          parseWatchedAsset(firstParamObject(pending.request.params)).contract === "currency"
-        ) {
-          // The native coin is in every wallet, and no site may rename it.
-          await respondWithResult(client, pending, true);
-          return;
-        }
-        const reason = await signingRefusal(pending.request);
-        if (reason) {
-          announceRefusal(reason);
-          throw new Error(reason);
-        }
-      } catch (error) {
-        await respondWithError(client, pending, error);
-        emitChange();
-        return;
-      }
-      const siteChi = siteChiSendCall(pending.request);
-      try {
-        pending = requestSummary(event, await requestWithEstimatedChi(pending.request));
-        if (siteChi) {
-          pending = { ...pending, ...(await siteChiEstimate(siteChi)) };
-        }
-      } catch (error) {
-        await respondWithError(client, pending, error);
-        emitChange();
-        return;
-      }
-      if (await tryAutoApproveRequest(client, pending)) {
-        emitChange();
-        return;
-      }
-      pending = { ...pending, payout: await treasuryPayout(pending.request) };
-      requests = [
-        ...requests.filter((entry) => entry.id !== pending.id),
-        pending
-      ];
-      emitChange();
-    })();
+    void receiveRequest(client, event);
   });
 
   client.on("proposal_expire", ({ id }) => {
@@ -1166,29 +1163,29 @@ export async function rejectWalletConnectProposal(id: number): Promise<void> {
   }
 }
 
-function claimPendingRequest(id: number): DappSessionRequest {
-  const pending = requests.find((entry) => entry.id === id);
-  if (!pending) {
+function claimPendingRequest(pending: DappSessionRequest): void {
+  if (!requests.includes(pending)) {
     throw new Error("WalletConnect request not found");
   }
-  if (requestsInFlight.has(id)) {
+  const key = requestKey(pending);
+  if (requestsInFlight.has(key)) {
     throw new Error("WalletConnect request is already being processed");
   }
-  requestsInFlight.add(id);
-  return pending;
+  requestsInFlight.add(key);
 }
 
-function finishPendingRequest(id: number): void {
-  requestsInFlight.delete(id);
-  requests = requests.filter((entry) => entry.id !== id);
+function finishPendingRequest(pending: DappSessionRequest): void {
+  requestsInFlight.delete(requestKey(pending));
+  requests = requests.filter((entry) => entry !== pending);
   emitChange();
 }
 
 async function trustApprovedRequest(
   pending: DappSessionRequest,
-  trust: XianDappPolicyArgumentScope | undefined
+  trust: XianDappPolicyArgumentScope | undefined,
+  authorization: RequestAuthorization
 ): Promise<void> {
-  const policy = trust ? await createPolicyForRequest(pending, trust) : null;
+  const policy = trust ? createPolicyForRequest(pending, trust, authorization) : null;
   if (policy) {
     await upsertTrustedDappPolicy(policy);
   }
@@ -1205,29 +1202,29 @@ function sentTransaction({ method }: DappSessionRequest["request"], result: unkn
 
 /** Does what the site asks and answers it. Resolves to the hash of the transaction this sent, if any. */
 export async function approveWalletConnectRequest(
-  id: number,
+  pending: DappSessionRequest,
   options?: { trust?: XianDappPolicyArgumentScope }
 ): Promise<string | undefined> {
   await initializeWalletConnect();
   if (!walletKit) {
     throw new Error("WalletConnect project id is not configured");
   }
-  const pending = claimPendingRequest(id);
+  claimPendingRequest(pending);
   try {
-    return await serveRequest(walletKit, pending, () => trustApprovedRequest(pending, options?.trust));
+    return await serveRequest(walletKit, pending, "manual", authorization =>
+      trustApprovedRequest(pending, options?.trust, authorization));
   } finally {
-    finishPendingRequest(id);
+    finishPendingRequest(pending);
   }
 }
 
-export async function rejectWalletConnectRequest(id: number): Promise<void> {
+export async function rejectWalletConnectRequest(pending: DappSessionRequest): Promise<void> {
   await initializeWalletConnect();
   if (!walletKit) {
     return;
   }
-  let pending: DappSessionRequest;
   try {
-    pending = claimPendingRequest(id);
+    claimPendingRequest(pending);
   } catch {
     // Unknown requests need no answer; in-flight ones are answered by their owner.
     return;
@@ -1238,7 +1235,7 @@ export async function rejectWalletConnectRequest(id: number): Promise<void> {
       response: formatJsonRpcError(pending.id, USER_REJECTED)
     });
   } finally {
-    finishPendingRequest(id);
+    finishPendingRequest(pending);
   }
 }
 
