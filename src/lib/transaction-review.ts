@@ -68,6 +68,7 @@ async function submitReview(
 export function useTransactionReview(state: ReviewWalletState, reset: () => void) {
   const key = contextKey(state);
   const current = useRef(key);
+  const estimating = useRef<symbol | null>(null);
   const reviewed = useRef<Review | null>(null);
   const [pending, setPending] = useState(false);
   const resetReview = useRef(reset);
@@ -77,14 +78,23 @@ export function useTransactionReview(state: ReviewWalletState, reset: () => void
     reviewed.current = null;
     setPending(false);
     resetReview.current();
-    return () => { reviewed.current = null; };
+    return () => {
+      estimating.current = null;
+      reviewed.current = null;
+    };
   }, [key, state.unlocked]);
   const signing = () => signingRequest(key, state.publicKey, current, reviewed);
   return {
-    capture: () => key,
-    confirm: (captured: string) => {
-      if (captured !== current.current) return false;
-      reviewed.current = { key: captured, sending: false };
+    // Returning to the same account and network cannot revive an earlier request.
+    capture: () => {
+      const request = Symbol();
+      if (key === current.current) estimating.current = request;
+      return request;
+    },
+    confirm: (request: symbol) => {
+      if (request !== estimating.current || key !== current.current) return false;
+      estimating.current = null;
+      reviewed.current = { key, sending: false };
       setPending(false);
       return true;
     },

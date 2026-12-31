@@ -6,6 +6,47 @@ jest.mock("../wallet-controller", () => ({ loadUnlockedWalletMaterial: async () 
 
 const pending = { submitted: true, admission: "unknown", finalized: false } as const;
 
+it.each([
+  { publicKey: "alice", rpcUrl: "a", unlocked: false },
+  { publicKey: "alice", rpcUrl: "b", unlocked: true },
+  { publicKey: "bob", rpcUrl: "a", unlocked: true },
+])("discards an estimate after leaving and returning to the same context via %j", async (other) => {
+  const initialProps = { publicKey: "alice", rpcUrl: "a", unlocked: true };
+  const { result, rerender } = await renderHook(
+    (state: typeof initialProps) => useTransactionReview(state, jest.fn()), { initialProps }
+  );
+  const review = result.current;
+  const previous = review.capture();
+  await rerender(other);
+  await rerender(initialProps);
+  await act(async () => { expect(review.confirm(previous)).toBe(false); });
+  expect(() => result.current.signing()).toThrow(/Review the transaction/);
+  await act(async () => { expect(result.current.confirm(result.current.capture())).toBe(true); });
+});
+
+it("keeps the most recent review when the earlier estimate arrives last", async () => {
+  const { result } = await renderHook(() => useTransactionReview({ publicKey: "alice" }, jest.fn()));
+  const review = result.current;
+  const first = review.capture();
+  const second = review.capture();
+  await act(async () => {
+    expect(review.confirm(second)).toBe(true);
+    expect(review.confirm(first)).toBe(false);
+    expect(review.confirm(second)).toBe(false);
+  });
+});
+
+it("refuses a delayed callback that starts an estimate with an old account", async () => {
+  const { result, rerender } = await renderHook(
+    (publicKey: string) => useTransactionReview({ publicKey }, jest.fn()), { initialProps: "alice" }
+  );
+  const previous = result.current;
+  await rerender("bob");
+  const active = result.current.capture();
+  await act(async () => { expect(previous.confirm(previous.capture())).toBe(false); });
+  await act(async () => { expect(result.current.confirm(active)).toBe(true); });
+});
+
 it("keeps a slow approval separate from a new one for the same account", async () => {
   const { result, unmount } = await renderHook(() => useTransactionReview({ publicKey: "alice" }, jest.fn()));
   const review = result.current;

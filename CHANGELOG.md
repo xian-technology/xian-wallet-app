@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- A late fee estimate cannot reopen an old transaction review after a lock,
+  an account or network switch, or a more recent review.
 - **Trade** disables the approval button when there is too little to swap or the route is unavailable.
 - **Trade, staking and names** cancel approvals if you lock the wallet, change accounts or switch networks while the fee is being estimated.
 - **Activity** keeps new payments visible if an earlier refresh finishes late.

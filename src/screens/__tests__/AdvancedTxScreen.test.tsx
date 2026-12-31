@@ -95,6 +95,28 @@ describe("AdvancedTxScreen", () => {
     expect(await screen.findByText("This network has no contract with that name.")).toBeTruthy();
   });
 
+  it("discards a simulation that finishes after locking and unlocking the same wallet", async () => {
+    let finish!: () => void;
+    mockGetContractMethods.mockImplementation(async () => [{ name: "ping", arguments: [] }]);
+    mockEstimateChi.mockImplementation(() => new Promise(resolve => {
+      finish = () => resolve({ estimated: 100, supply: 102 });
+    }));
+    const props = { navigation: { navigate: jest.fn() }, route: {} } as unknown as React.ComponentProps<typeof AdvancedTxScreen>;
+    const screen = await render(<AdvancedTxScreen {...props} />);
+    await fireEvent.changeText(screen.getByLabelText("Contract"), "con_token");
+    await act(async () => { jest.advanceTimersByTime(500); });
+    await fireEvent.press(await screen.findByText("ping"));
+    await fireEvent.press(screen.getByText("Review transaction"));
+    const wallet = mockUseWallet() as { state: Record<string, unknown> };
+    for (const unlocked of [false, true]) {
+      mockUseWallet.mockReturnValue({ ...wallet, state: { ...wallet.state, unlocked } });
+      await screen.rerender(<AdvancedTxScreen {...props} />);
+    }
+    await act(async () => { finish(); });
+    expect(screen.queryByText("Send transaction")).toBeNull();
+    expect(screen.getByText("Review transaction")).toBeTruthy();
+  });
+
   it("shows amounts and times on the review as they were entered", async () => {
     mockGetContractMethods.mockImplementation(async () => [
       { name: "swap", arguments: [{ name: "amount", type: "decimal" }, { name: "deadline", type: "datetime.datetime" }] }
