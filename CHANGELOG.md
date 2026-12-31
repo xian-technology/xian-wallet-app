@@ -8,6 +8,12 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- **The Linux wallet opens on computers where WebKit cannot use the graphics
+  driver.** Version 0.9.0 stopped there with `Could not create GBM EGL display`.
+  The wallet now draws without the graphics driver. To use it anyway, start the
+  wallet with `WEBKIT_DISABLE_DMABUF_RENDERER=0`.
+- **The desktop wallet says why it cannot start** in a message on the screen.
+  Before, the reason only appeared in a terminal.
 - A delayed WalletConnect check can no longer reopen an expired review,
   approve an expired connection or start a payment for a request that
   expired while the wallet was checking the network or signing.

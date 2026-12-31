@@ -2,15 +2,24 @@
 mod activation;
 mod files;
 mod links;
+#[cfg(target_os = "linux")]
+mod renderer;
 mod vault;
 
 use std::time::{Duration, SystemTime};
-use tauri::{webview::NewWindowResponse, Manager, Url, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    webview::NewWindowResponse, AppHandle, Manager, Url, WebviewWindow, WebviewWindowBuilder,
+};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 #[cfg(target_os = "windows")]
 const ORIGIN: &str = "http://tauri.localhost/";
 #[cfg(not(target_os = "windows"))]
 const ORIGIN: &str = "tauri://localhost/";
+
+#[cfg(target_os = "linux")]
+const RENDERER_CRASH: &str = "Xian Wallet can no longer draw its window and has to close. \
+    Open it again. If this keeps happening, update your graphics driver.";
 
 fn local_document(url: &Url) -> bool {
     url.as_str() == ORIGIN || url.as_str() == "about:srcdoc"
@@ -41,7 +50,26 @@ fn watch_for_resume(window: WebviewWindow) {
     });
 }
 
+// Nobody sees the terminal output of an app opened from a menu, so say why it
+// stops. The wallet closes together with the message.
+fn stop(app: &AppHandle, reason: &str) {
+    eprintln!("{reason}");
+    let handle = app.clone();
+    app.dialog()
+        .message(reason)
+        .title("Xian Wallet stopped")
+        .kind(MessageDialogKind::Error)
+        .show(move |_| handle.exit(1));
+}
+
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    if let Err(e) = open_wallet(app) {
+        stop(app.handle(), &format!("Xian Wallet could not start: {e}"));
+    }
+    Ok(())
+}
+
+fn open_wallet(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let path = app.path().app_local_data_dir()?.join("wallet");
     #[cfg(target_os = "linux")]
     let endpoint = path.join(".activate");
@@ -72,12 +100,18 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .on_download(|_, _| false)
         .build()?;
     #[cfg(target_os = "linux")]
-    activation::listen(activation, window.clone());
+    {
+        let handle = app.handle().clone();
+        renderer::on_crash(&window, move || stop(&handle, RENDERER_CRASH))?;
+        activation::listen(activation, window.clone());
+    }
     watch_for_resume(window);
     Ok(())
 }
 
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    renderer::avoid_graphics_driver();
     let builder = tauri::Builder::default();
     #[cfg(not(target_os = "linux"))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
