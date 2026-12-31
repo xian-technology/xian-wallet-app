@@ -169,6 +169,52 @@ describe("ActivityScreen", () => {
     expect(screen.queryByText("con_first.record")).toBeNull();
   });
 
+  it.each(["empty", "unavailable"])("keeps a new payment when an older refresh finishes %s", async (initial) => {
+    let finish!: () => void;
+    const previous = new Promise<TxHistoryRecord[]>((resolve, reject) => {
+      finish = () => initial === "empty" ? resolve([]) : reject(new Error("Offline"));
+    });
+    const getTransactionHistory = jest.fn(async () => [firstNetworkTx]).mockImplementationOnce(() => previous);
+    const wallet = { state: firstNetwork, rpc: { getTransactionHistory } };
+    mockUseWallet.mockReturnValue(wallet);
+    const screen = await render(<ActivityScreen />);
+    await waitFor(() => expect(getTransactionHistory).toHaveBeenCalledTimes(1));
+
+    mockUseWallet.mockReturnValue({
+      ...wallet,
+      activityRefreshRequest: { networkKey: activityNetworkKey(firstNetwork), localTx: pendingTransfer() },
+    });
+    await screen.rerender(<ActivityScreen />);
+    await waitFor(() => expect(getTransactionHistory).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("con_first.record")).toBeTruthy();
+    await act(async () => finish());
+
+    expect(screen.getByText("con_first.record")).toBeTruthy();
+    expect(screen.queryByText("Activity is unavailable on this network.")).toBeNull();
+  });
+
+  it("does not request activity without an address", async () => {
+    const getTransactionHistory = jest.fn();
+    mockUseWallet.mockReturnValue({ state: { ...firstNetwork, publicKey: undefined }, rpc: { getTransactionHistory } });
+    const screen = await render(<ActivityScreen />);
+    expect(await screen.findByText("Nothing here yet")).toBeTruthy();
+    expect(getTransactionHistory).not.toHaveBeenCalled();
+  });
+
+  it("reads history once when opening with a refresh request and lets the user retry offline", async () => {
+    const getTransactionHistory = jest.fn(async () => [firstNetworkTx]).mockRejectedValueOnce(new Error("Offline"));
+    mockUseWallet.mockReturnValue({
+      state: firstNetwork,
+      rpc: { getTransactionHistory },
+      activityRefreshRequest: { networkKey: activityNetworkKey(firstNetwork) },
+    });
+    const screen = await render(<ActivityScreen />);
+    expect(await screen.findByText("Activity is unavailable on this network.")).toBeTruthy();
+    expect(getTransactionHistory).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByText("Retry"));
+    expect(await screen.findByText("con_first.record")).toBeTruthy();
+  });
+
   it("ignores history fetched for the previous network", async () => {
     let resolveHistory!: (txs: TxHistoryRecord[]) => void;
     const oldHistory = new Promise<TxHistoryRecord[]>((resolve) => {

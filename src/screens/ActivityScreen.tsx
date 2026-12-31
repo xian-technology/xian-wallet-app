@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect } from "@react-navigation/native";
 import { Banner, Empty, Pill, Statement, type Tone } from "../components/Banner";
 import { Button } from "../components/Button";
@@ -30,7 +30,7 @@ import {
 import type { TxHistoryRecord } from "../lib/rpc-client";
 import { classifyTx } from "../lib/tx-classify";
 import { useTask } from "../lib/use-task";
-import { useWallet, type WalletContextValue } from "../lib/wallet-context";
+import { useWallet, type ActivityRefreshRequest, type WalletContextValue } from "../lib/wallet-context";
 import { useColors } from "../theme";
 
 const STATUS_TONES: Record<ActivityStatus, Tone> = {
@@ -93,119 +93,86 @@ function TxDetail({ tx, explorer }: { tx: TxHistoryRecord; explorer: string | un
 export function ActivityScreen() {
   const wallet = useWallet();
   const networkKey = activityNetworkKey(wallet.state);
+  const request = wallet.activityRefreshRequest;
+  const refresh = wallet.state.publicKey && request?.networkKey === networkKey ? request : null;
   // An account or network change discards the previous view and its in-flight state.
-  return <ScopedActivityScreen key={networkKey} wallet={wallet} networkKey={networkKey} />;
+  return <ScopedActivityScreen key={networkKey} wallet={wallet} networkKey={networkKey} refresh={refresh} />;
 }
 
-function ScopedActivityScreen({ wallet, networkKey }: {
-  wallet: WalletContextValue;
-  networkKey: string;
-}) {
-  const { state, rpc, activityRefreshRequest } = wallet;
-  const colors = useColors();
+function useActivityHistory(rpc: WalletContextValue["rpc"], address: string | undefined, networkKey: string) {
   const [txs, setTxs] = useState<TxHistoryRecord[]>([]);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadNotice, setLoadNotice] = useState<string | null>(null);
-  const [selectedTx, setSelectedTx] = useState<TxHistoryRecord | null>(null);
-
-  const address = state.publicKey ?? "";
-  const refreshRequest = activityRefreshRequest?.networkKey === networkKey ? activityRefreshRequest : null;
+  const latest = useRef(0);
 
   const fetchTxs = useCallback(async (extraLocalTxs: TxHistoryRecord[] = []): Promise<TxHistoryRecord[]> => {
-    if (!address) return [];
-    let storedLocalTxs: TxHistoryRecord[] = [];
-    try {
-      storedLocalTxs = await loadLocalActivityTxs(networkKey);
-    } catch {
-      storedLocalTxs = [];
-    }
-    const localTxs = mergeActivityTxs(
-      [],
-      [
-        ...extraLocalTxs,
-        ...storedLocalTxs
-      ]
-    );
-    try {
-      const results = await rpc.getTransactionHistory(address, 50, 0);
-      const merged = mergeActivityTxs(results, localTxs);
-      setTxs(merged);
-      setLoadError(null);
-      setLoadNotice(merged.some(isLocalUnindexed)
-        ? "The newest entries come from this device until the network lists them."
-        : null);
-      // Only indexed history can satisfy a poll for a local submission.
-      return results;
-    } catch {
-      setTxs(localTxs);
-      if (localTxs.length > 0) {
-        setLoadError(null);
-        setLoadNotice("This network gives no history. You see only what you sent from this device.");
-      } else {
-        setLoadError("Activity is unavailable on this network.");
-        setLoadNotice(null);
-      }
+    const request = ++latest.current;
+    if (!address) {
+      setLoading(false);
       return [];
     }
+    const stored = await loadLocalActivityTxs(networkKey).catch(() => []);
+    // Focus and a new submission can request history together. Only the latest
+    // request needs a network read or may replace what the user sees.
+    if (request !== latest.current) return [];
+    const results = await rpc.getTransactionHistory(address, 50, 0).catch(() => null);
+    if (request !== latest.current) return [];
+
+    const merged = mergeActivityTxs(results ?? [], [...extraLocalTxs, ...stored]);
+    setTxs(merged);
+    setLoading(false);
+    setLoadError(!results && !merged.length ? "Activity is unavailable on this network." : null);
+    setLoadNotice(activityNotice(merged, results !== null));
+    // Only indexed history can satisfy a poll for a local submission.
+    return results ?? [];
   }, [address, networkKey, rpc]);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setRefreshing(false);
-    setTxs([]);
-    setLoadError(null);
-    setLoadNotice(null);
-    setSelectedTx(null);
-    fetchTxs().finally(() => {
-      if (!cancelled) {
-        setLoading(false);
-      }
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [fetchTxs]);
+  useEffect(() => { void fetchTxs(); }, [fetchTxs]);
+  useFocusEffect(useCallback(() => { void fetchTxs(); }, [fetchTxs]));
+  return { txs, loading, loadError, loadNotice, fetchTxs };
+}
 
-  useFocusEffect(
-    useCallback(() => {
+function activityNotice(rows: TxHistoryRecord[], indexed: boolean): string | null {
+  if (!indexed) return rows.length ? "This network gives no history. You see only what you sent from this device." : null;
+  return rows.some(isLocalUnindexed) ? "The newest entries come from this device until the network lists them." : null;
+}
+
+function useActivityPoll(request: ActivityRefreshRequest | null, fetchTxs: ReturnType<typeof useActivityHistory>["fetchTxs"]) {
+  useEffect(() => {
+    if (!request) return;
+    const { localTx } = request;
+    if (!localTx) {
       void fetchTxs();
-    }, [fetchTxs])
-  );
-
-  useEffect(() => {
-    if (!refreshRequest || !address) {
       return;
     }
 
     let cancelled = false;
-    const localTxs = refreshRequest.localTx ? [refreshRequest.localTx] : [];
-    const expectedHash = refreshRequest.localTx?.tx_hash;
-    const delays = expectedHash ? [0, 750, 2_000, 5_000, 10_000] : [0];
-
     const poll = async () => {
-      for (const delay of delays) {
-        if (delay > 0) {
-          await new Promise((resolve) => setTimeout(resolve, delay));
-        }
-        if (cancelled) {
-          return;
-        }
-        const results = await fetchTxs(localTxs);
-        if (cancelled || !expectedHash || findActivityTx(results, expectedHash)) {
-          return;
-        }
+      for (const delay of [0, 750, 2_000, 5_000, 10_000]) {
+        if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+        if (cancelled) return;
+        const results = await fetchTxs([localTx]);
+        if (cancelled || findActivityTx(results, localTx.tx_hash)) return;
       }
     };
-
     void poll();
+    return () => { cancelled = true; };
+  }, [request, fetchTxs]);
+}
 
-    return () => {
-      cancelled = true;
-    };
-  }, [refreshRequest, address, fetchTxs]);
+function ScopedActivityScreen({ wallet, networkKey, refresh }: {
+  refresh: ActivityRefreshRequest | null;
+  wallet: WalletContextValue;
+  networkKey: string;
+}) {
+  const { state, rpc } = wallet;
+  const colors = useColors();
+  const [refreshing, setRefreshing] = useState(false);
+  const [selectedTx, setSelectedTx] = useState<TxHistoryRecord | null>(null);
+
+  const { txs, loading, loadError, loadNotice, fetchTxs } = useActivityHistory(rpc, state.publicKey, networkKey);
+  useActivityPoll(refresh, fetchTxs);
 
   useEffect(() => {
     setSelectedTx(current => reconcileActivityTx(current, txs));
