@@ -6,6 +6,12 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ## Unreleased
 
+### Fixed
+
+- **Current network** lines up the RPC URL, chain ID and dashboard in one
+  column. The panel and network forms now use the shorter **Chain ID** label.
+- The bottom tabs have equal space above the icons and below the labels.
+
 ## 0.9.0 - 2026-12-30
 
 ### Added

@@ -34,7 +34,7 @@ export function NetworkFields({ draft, onChange, folded }: { draft: NetworkDraft
   );
   const rest = (
     <>
-      <Input {...CODE_INPUT} mono label="Expected chain ID" value={draft.chainId} onChangeText={change("chainId")} placeholder="Optional, e.g. xian-local-1" />
+      <Input {...CODE_INPUT} mono label="Chain ID" value={draft.chainId} onChangeText={change("chainId")} placeholder="Optional, e.g. xian-local-1" />
       <Input {...CODE_INPUT} mono label="Dashboard URL" value={draft.dashboardUrl} onChangeText={change("dashboardUrl")} placeholder="Optional, for the block explorer" keyboardType="url" />
       <Group>
         <ToggleRow

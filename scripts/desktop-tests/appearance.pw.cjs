@@ -1,5 +1,18 @@
 const { test, expect, importKey, click } = require("./wallet.cjs");
 
+test("the bottom tabs leave equal room above the icon and below the label", async ({ desktop, page }) => {
+  await desktop.open();
+  await importKey(page);
+  const settings = page.getByRole("tab", { name: "Settings" });
+  const tab = await settings.boundingBox();
+  const icon = await settings.locator('[aria-hidden="true"]').first().boundingBox();
+  const label = await settings.getByText("Settings").boundingBox();
+  const above = icon.y - tab.y;
+  const below = tab.y + tab.height - label.y - label.height;
+  expect(below).toBeGreaterThanOrEqual(7);
+  expect(Math.abs(above - below)).toBeLessThanOrEqual(1);
+});
+
 test("keyboard focus follows the tab, rounded row and whole password field", async ({ desktop, page }) => {
   await page.setViewportSize({ width: 360, height: 481 });
   await desktop.open();

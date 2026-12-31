@@ -18,7 +18,7 @@ import { WalletProvider, useWallet } from "./src/lib/wallet-context";
 import { AccountSwitcher } from "./src/components/AccountSwitcher";
 import { Icon, type IconName } from "./src/components/Icon";
 import { NetworkBadge } from "./src/components/NetworkBadge";
-import { Working } from "./src/components/Screen";
+import { useInsets, Working } from "./src/components/Screen";
 import { Toast } from "./src/components/Toast";
 import { GuideScreen } from "./src/screens/GuideScreen";
 import { SetupScreen } from "./src/screens/SetupScreen";
@@ -79,6 +79,7 @@ const tabIcon = (name: IconName) => ({ color }: { color: string }) => <Icon name
 
 function HomeTabs() {
   const colors = useColors();
+  const { bottom } = useInsets();
   return (
     <Tab.Navigator
       screenOptions={{
@@ -86,8 +87,8 @@ function HomeTabs() {
         headerTitleAlign: "left",
         headerStyle: { backgroundColor: colors.bg },
         headerTitleStyle: { fontFamily: fonts.display, fontSize: 25, letterSpacing: -0.9, color: colors.ink },
-        tabBarStyle: { backgroundColor: colors.bg, borderTopColor: colors.line },
-        tabBarLabelStyle: { fontFamily: fonts.semiBold, fontSize: 11 },
+        tabBarStyle: { backgroundColor: colors.bg, borderTopColor: colors.line, height: 55 + bottom },
+        tabBarLabelStyle: { fontFamily: fonts.semiBold, fontSize: 11, lineHeight: 14 },
         tabBarActiveTintColor: colors.ink,
         tabBarInactiveTintColor: colors.muted
       }}

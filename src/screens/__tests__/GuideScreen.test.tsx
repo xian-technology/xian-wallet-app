@@ -54,7 +54,9 @@ it("asks for a node, says why one didn't work and goes on once it answers", asyn
   const screen = await render(page());
   expect(screen.getByText("Connect to a network")).toBeTruthy();
   // Most people have an address and nothing else.
-  expect(screen.queryByLabelText("Expected chain ID")).toBeNull();
+  expect(screen.queryByLabelText("Chain ID")).toBeNull();
+  await fireEvent.press(screen.getByText("More settings"));
+  expect(screen.getByLabelText("Chain ID")).toBeTruthy();
   await fireEvent.press(screen.getByText("Connect"));
   expect(await screen.findByText(/Enter the full address of a node/)).toBeTruthy();
 

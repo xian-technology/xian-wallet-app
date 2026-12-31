@@ -1,9 +1,9 @@
 import React, { useState } from "react";
-import { View } from "react-native";
+import { useWindowDimensions, View } from "react-native";
 import { ConfirmDialog } from "../../components/AppDialog";
 import { Banner } from "../../components/Banner";
 import { Button, IconButton } from "../../components/Button";
-import { Card, Fact } from "../../components/Card";
+import { Card } from "../../components/Card";
 import { CODE_INPUT, Input } from "../../components/Input";
 import { EMPTY_NETWORK, NetworkFields, networkFromDraft } from "../../components/NetworkFields";
 import { Group, Row, ToggleRow } from "../../components/Row";
@@ -15,6 +15,16 @@ import { updateWalletState } from "../../lib/storage";
 import { useTask } from "../../lib/use-task";
 import { useWallet } from "../../lib/wallet-context";
 import type { RootStackScreenProps } from "../../navigation/types";
+
+function NetworkDetail({ label, value }: { label: string; value?: string }) {
+  const { fontScale } = useWindowDimensions();
+  return (
+    <View style={{ flexDirection: "row", gap: 16, paddingVertical: 2 }}>
+      <Txt kind="note" tone="muted" style={{ width: 76 * fontScale, maxWidth: "45%" }}>{label}</Txt>
+      <Txt kind={value === undefined ? "label" : "mono"} style={{ flex: 1, minWidth: 0 }}>{value ?? "Not set"}</Txt>
+    </View>
+  );
+}
 
 export function NetworksScreen({ navigation }: RootStackScreenProps<"Networks">) {
   const { state, refresh } = useWallet();
@@ -55,9 +65,9 @@ export function NetworksScreen({ navigation }: RootStackScreenProps<"Networks">)
       </Group>
       {active && (
         <Card title="Current network">
-          <Fact label="RPC URL" value={active.rpcUrl} mono />
-          <Fact label="Expected chain ID" value={active.chainId ?? "Not set"} mono={active.chainId !== undefined} />
-          <Fact label="Dashboard" value={active.dashboardUrl ?? "Not set"} mono={active.dashboardUrl !== undefined} />
+          <NetworkDetail label="RPC URL" value={active.rpcUrl} />
+          <NetworkDetail label="Chain ID" value={active.chainId} />
+          <NetworkDetail label="Dashboard" value={active.dashboardUrl} />
         </Card>
       )}
     </Screen>

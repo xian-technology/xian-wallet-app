@@ -98,13 +98,23 @@ test("cancel an unrecognized address, save and remove a valid contact", async ({
 test("reject insecure remote RPC and save, switch and remove a local node", async ({ desktop, page }) => {
   await openSettings(desktop, page);
   await click(page, "Networks");
+  const panel = page.getByText("Current network", { exact: true }).locator("..");
+  await expect(panel.getByText("Chain ID", { exact: true })).toBeVisible();
+  const values = panel.getByText(/^http:|^Not set$/);
+  await expect(values).toHaveCount(3);
+  const left = await values.evaluateAll(items => items.map(item => {
+    const text = document.createRange();
+    text.selectNodeContents(item);
+    return text.getBoundingClientRect().left;
+  }));
+  expect(new Set(left).size).toBe(1);
   await click(page, "Add network");
   await input(page, "Name").fill("Spare");
   await input(page, "RPC URL").fill("http://node.example");
   await click(page, "Save");
   await expect(page.getByText(/connection is not encrypted/)).toBeVisible();
   await input(page, "RPC URL").fill("http://127.0.0.1:37301");
-  await input(page, "Expected chain ID").fill("example-local");
+  await input(page, "Chain ID").fill("example-local");
   await click(page, "Save");
   await expect(page.getByText("example-local", { exact: true })).toBeVisible();
   await click(page, "Local node");
