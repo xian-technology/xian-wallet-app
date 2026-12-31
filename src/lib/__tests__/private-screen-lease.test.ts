@@ -1,6 +1,9 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { XianClient } from "@xian-tech/client";
 import { createPrivatePayments } from "../private-payments";
 import { privateHistoryOptions, type PrivateNodePin, type PrivateWalletPlatform } from "@xian-tech/client/matrict-product";
-import { saveLocalActivityTx } from "../local-activity";
+import { activityNetworkKey, loadLocalActivityTxs } from "../local-activity";
+import { XianRpcClient } from "../rpc-client";
 
 let mockPlatform: PrivateWalletPlatform;
 const mockSend = jest.fn();
@@ -45,10 +48,6 @@ jest.mock("../storage", () => ({
 }));
 beforeEach(() => { mockStored = wallet; mockMeanwhile = {}; });
 jest.mock("../network-client", () => ({ rpcClientForState: () => ({ sendCall: mockSend, estimatePrivateAllowance: mockEstimate, getChiRate: mockChiRate, getState: mockGetState }) }));
-jest.mock("../local-activity", () => ({
-  ...jest.requireActual("../local-activity"),
-  saveLocalActivityTx: jest.fn(async () => undefined),
-}));
 
 it("rejects a withdrawal over the selected network's maximum before proving or signing", async () => {
   const prove = jest.fn();
@@ -113,26 +112,35 @@ it("invalidates old reviews before local signing when an account or screen leave
   product.dispose(); await expect(mockPlatform.identity()).rejects.toThrow("screen changed");
 });
 
-it("keeps a private approval in Activity when its receipt wait expires", async () => {
+it("keeps a private approval only on its chain without its record when receipt lookup times out", async () => {
+  await AsyncStorage.clear();
   createPrivatePayments(jest.fn());
   const hash = "B".repeat(64);
   const persist = jest.fn(async () => undefined);
-  mockSend.mockImplementationOnce(async ({ onPreparedTransaction }) => {
-    await onPreparedTransaction({ txHash: hash });
-    expect(persist).toHaveBeenCalledWith({ txHash: hash });
-    expect(saveLocalActivityTx).toHaveBeenCalledWith(
-      `local|http://localhost|${"a".repeat(64)}`,
-      expect.objectContaining({
-        tx_hash: hash, contract: "con_native_shielded_pool", function: "pay",
-        local_status: "pending", payload: expect.objectContaining({ kwargs: {} }),
-      }),
-    );
+  const prepared = { txHash: hash, json: "signed record", rpcHex: "0123", rpcBase64: "ASM=" };
+  const rpc = new XianRpcClient(wallet.rpcUrl, { expectedChainId: mockPin.chain_id });
+  mockSend.mockImplementationOnce(request => rpc.sendCall(request));
+  jest.spyOn(XianClient.prototype, "getChainId").mockResolvedValueOnce(mockPin.chain_id);
+  jest.spyOn(XianClient.prototype, "sendTx").mockImplementationOnce(async ({ onPreparedTransaction }) => {
+    await onPreparedTransaction?.(prepared);
+    expect(persist).toHaveBeenCalledWith(prepared);
+    expect(await loadLocalActivityTxs(activityNetworkKey(wallet))).toHaveLength(1);
     throw Error("receipt lookup timed out");
   });
-
-  await expect(mockPlatform.send({
-    contract: "con_native_shielded_pool", function: "pay", kwargs: { amount: "5" },
-  }, 450, async () => undefined, persist)).rejects.toThrow("receipt lookup timed out");
+  try {
+    await expect(mockPlatform.send({
+      contract: "con_native_shielded_pool", function: "pay", kwargs: { record: "private record" },
+    }, 450, async () => undefined, persist)).rejects.toThrow("receipt lookup timed out");
+    const switched = { ...wallet, networkPresets: [{ id: "local", chainId: "other" }] };
+    expect(await loadLocalActivityTxs(activityNetworkKey(switched))).toEqual([]);
+    expect(await loadLocalActivityTxs(activityNetworkKey(wallet))).toMatchObject([{
+      tx_hash: hash, contract: "con_native_shielded_pool", function: "pay", local_status: "pending",
+    }]);
+    expect(await AsyncStorage.getItem("xian_local_activity")).not.toContain("private record");
+  } finally {
+    jest.restoreAllMocks();
+    await AsyncStorage.clear();
+  }
 });
 
 describe("saving private money", () => {

@@ -12,7 +12,6 @@ import {
   reasonNotReady,
   privateSessionGeneration,
 } from "./wallet-controller";
-import { activityNetworkKey, makeLocalActivityTx, saveLocalActivityTx } from "./local-activity";
 import { updateWalletState, type StoredWalletState } from "./storage";
 import { rpcClientForState } from "./network-client";
 
@@ -134,20 +133,8 @@ export function createPrivatePayments(
         waitForTx: true,
         onPreparedTransaction: async (p) => {
           await guard();
+          // Save recovery data here. The RPC records public Activity before broadcasting.
           await persist(p);
-          const activity = makeLocalActivityTx({
-            ...call,
-            kwargs: call.contract === "currency" && call.function === "approve"
-              ? { to: call.kwargs.to, amount: call.kwargs.amount }
-              : {},
-            sender: state.publicKey,
-            txHash: p.txHash,
-            admission: "unknown",
-            finalized: false,
-          });
-          if (activity) {
-            await saveLocalActivityTx(activityNetworkKey(state), activity).catch(() => undefined);
-          }
           await guard();
         },
       });

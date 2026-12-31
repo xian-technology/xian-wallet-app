@@ -8,6 +8,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- Activity keeps private payment records and node messages out of pending,
+  failed and indexed payment details. The next local journal update removes
+  these fields from older entries without changing payment recovery data.
 - Editing a network's chain ID clears the previous chain's balances,
   staking data and names even when the node URL stays the same.
   Saved payments stay with the configured chain. Older local entries

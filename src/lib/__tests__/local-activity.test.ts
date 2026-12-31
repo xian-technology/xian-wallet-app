@@ -27,6 +27,49 @@ function mockActivityStorage() {
 }
 
 describe("local activity fallback", () => {
+  it.each(["deposit", "pay", "withdraw"])("keeps a private %s record and refusal text out of Activity", (fn) => {
+    const tx = makeLocalActivityTx({
+      txHash: "TX", sender: "alice", contract: "con_native_shielded_pool", function: fn,
+      kwargs: { record: "private proof" }, message: "refused private proof",
+      admission: "rejected", finalized: false
+    });
+    expect(tx?.local_status).toBe("rejected");
+    expect(tx).toMatchObject({ contract: "con_native_shielded_pool", function: fn, payload: { kwargs: {} } });
+    expect(JSON.stringify(tx)).not.toContain("private proof");
+  });
+
+  it("keeps only the public target and amount for a private pool allowance", () => {
+    const allowance = { to: "con_native_shielded_pool", amount: { __fixed__: "0.001" } };
+    const tx = makeLocalActivityTx({
+      txHash: "TX", sender: "alice", contract: "currency", function: "approve",
+      kwargs: { ...allowance, extra: "private detail" }, message: "private detail",
+      admission: "accepted", finalized: true
+    });
+    expect(tx?.payload).toMatchObject({ kwargs: allowance });
+    expect(JSON.stringify(tx)).not.toContain("private detail");
+  });
+
+  it("reads legacy private entries safely and cleans the stored journal on its next write", async () => {
+    mockActivityStorage();
+    const old = {
+      tx_hash: "old", sender: "alice", contract: "con_native_shielded_pool", function: "pay",
+      success: false, local: true, local_status: "pending", created_at: "2026-01-03T00:00:00Z",
+    } satisfies TxHistoryRecord;
+    const key = "local|http://node|alice";
+    await AsyncStorage.setItem("xian_local_activity", JSON.stringify({
+      [key]: [{
+        ...old, payload: JSON.stringify({ kwargs: { record: "sensitive proof" } }),
+        result: { message: "sensitive message" }, envelope: "sensitive transaction"
+      }]
+    }));
+    const visible = await loadLocalActivityTxs(key + "|chain:a");
+    expect(visible).toMatchObject([{ ...old, chainUnknown: true }]);
+    expect(JSON.stringify(visible)).not.toContain("sensitive");
+    await saveLocalActivityTx(key + "|chain:b", { ...old, tx_hash: "new", contract: "con_other" });
+    expect(await AsyncStorage.getItem("xian_local_activity")).not.toContain("sensitive");
+    expect(await loadLocalActivityTxs(key)).toMatchObject([old]);
+  });
+
   it("isolates edits of the same network and keeps older submissions without guessing their chain", async () => {
     const tx = { tx_hash: "old", sender: "alice", contract: "currency", function: "transfer", success: true };
     mockActivityStorage();

@@ -43,6 +43,32 @@ function pendingTransfer() {
 const IN_LIST_AND_DETAIL = 2;
 
 describe("ActivityScreen", () => {
+  it.each(["pending", "failed"])("keeps %s private approval details out of Activity", async (status) => {
+    const pending = status === "pending";
+    const tx = {
+      ...firstNetworkTx, contract: pending ? "currency" : "con_native_shielded_pool",
+      function: pending ? "approve" : "pay", success: false, local: pending,
+      local_status: pending ? "pending" : undefined,
+      payload: { kwargs: pending
+        ? { to: "con_native_shielded_pool", amount: "12", extra: "sensitive memo" }
+        : { record: "sensitive record", extra: "sensitive detail" } },
+      result: { message: "sensitive message" }
+    };
+    if (pending) jest.mocked(AsyncStorage.getItem).mockResolvedValueOnce(JSON.stringify({
+      [activityNetworkKey(firstNetwork)]: [tx]
+    }));
+    mockUseWallet.mockReturnValue({
+      state: firstNetwork,
+      rpc: { getTransactionHistory: async () => pending ? [] : [tx] }
+    });
+    const screen = await render(<ActivityScreen />);
+    await fireEvent.press(await screen.findByText(pending ? "Private XIAN deposit allowance" : "Private XIAN payment"));
+    expect(screen.getByText("TX-1")).toBeTruthy();
+    expect(screen.queryAllByText(/sensitive/)).toHaveLength(0);
+    expect(screen.queryByText("Other arguments")).toBeNull();
+    if (pending) expect(screen.getByText("12 XIAN")).toBeTruthy();
+  });
+
   it("keeps an older local entry visible without linking it to the current explorer", async () => {
     jest.mocked(AsyncStorage.getItem).mockResolvedValueOnce(JSON.stringify({
       "first|http://first|sender": [{ ...firstNetworkTx, local: true }]

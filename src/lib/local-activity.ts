@@ -1,5 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { isPrivatePaymentCall } from "@xian-tech/client/matrict-product";
 import type { SendOutcome, TxHistoryRecord } from "./rpc-client";
+import { txHistoryKwargs } from "./tx-classify";
 
 const LOCAL_ACTIVITY_KEY = "xian_local_activity";
 const MAX_LOCAL_ACTIVITY_PER_NETWORK = 50;
@@ -70,7 +72,7 @@ async function loadStore(): Promise<LocalActivityStore> {
     return Object.fromEntries(
       Object.entries(parsed as Record<string, unknown>).map(([key, value]) => [
         key,
-        Array.isArray(value) ? value.filter(isHistoryRecord) : []
+        Array.isArray(value) ? value.filter(isHistoryRecord).map(publicActivity) : []
       ])
     );
   } catch {
@@ -93,13 +95,26 @@ function localActivityRank(tx: TxHistoryRecord): number {
   return LOCAL_ACTIVITY_ORDER.indexOf(tx.local_status ?? "pending");
 }
 
+/** Keep private payment records and node messages out of Activity, including older and indexed rows. */
+function publicActivity(tx: TxHistoryRecord): TxHistoryRecord {
+  const { contract, function: fn } = tx;
+  const kwargs = txHistoryKwargs(tx);
+  if (!isPrivatePaymentCall({ contract, function: fn, kwargs })) return tx;
+  const { to, amount } = kwargs;
+  return {
+    ...tx,
+    payload: { kwargs: contract === "currency" ? { to, amount } : {} },
+    envelope: undefined,
+    result: undefined
+  };
+}
+
 export function makeLocalActivityTx(input: SubmittedActivityTx): TxHistoryRecord | null {
   const txHash = input.txHash?.trim();
   if (!txHash) {
     return null;
   }
-  const kwargs = sanitizeActivityValue(input.kwargs) as Record<string, unknown>;
-  return {
+  return publicActivity({
     tx_hash: txHash,
     sender: input.sender,
     contract: input.contract,
@@ -110,12 +125,12 @@ export function makeLocalActivityTx(input: SubmittedActivityTx): TxHistoryRecord
       sender: input.sender,
       contract: input.contract,
       function: input.function,
-      kwargs
+      kwargs: sanitizeActivityValue(input.kwargs) as Record<string, unknown>
     },
     result: input.message ? { message: sanitizeActivityValue(input.message) } : undefined,
     local: true,
     local_status: localActivityStatus(input)
-  };
+  });
 }
 
 export async function loadLocalActivityTxs(networkKey: string): Promise<TxHistoryRecord[]> {
@@ -132,7 +147,7 @@ export function saveLocalActivityTx(
   networkKey: string,
   tx: TxHistoryRecord
 ): Promise<void> {
-  return updateLocalActivityTx(networkKey, tx.tx_hash, () => tx);
+  return updateLocalActivityTx(networkKey, tx.tx_hash, () => publicActivity(tx));
 }
 
 export function finalizeLocalActivityTx(
@@ -202,7 +217,7 @@ export function mergeActivityTxs(
   }
   return [
     ...localByHash.values(),
-    ...indexedTxs
+    ...indexedTxs.map(publicActivity)
   ].sort((left, right) => txTime(right) - txTime(left));
 }
 
