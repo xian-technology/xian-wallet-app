@@ -158,10 +158,13 @@ let proposals: DappSessionProposal[] = [];
 let requests: DappSessionRequest[] = [];
 // Proposals whose approval or rejection is underway; same rule as requests.
 const proposalsInFlight = new Set<number>();
+const preparingProposals = new Map<number, WalletKitTypes.SessionProposal>();
 // Requests whose approval or rejection is underway. A request is answered at
 // most once, so a second resolution (double tap, back gesture during approval)
 // must not execute or answer it again.
-const requestsInFlight = new Set<string>();
+type RequestIdentity = Pick<DappSessionRequest, "topic" | "id">;
+// A withdrawn request keeps its slot until the pending operation unwinds.
+const requestsInFlight = new Map<string, RequestIdentity | null>();
 
 function configuredProjectId(): string | null {
   const extra = Constants.expoConfig?.extra as
@@ -386,9 +389,50 @@ function requireIntentChain(intent: XianTransactionIntent, chainId: string): voi
 }
 
 /** Request ids are unique per site only. */
-const requestKey = ({ topic, id }: Pick<DappSessionRequest, "topic" | "id">): string => `${topic}:${id}`;
+const requestKey = ({ topic, id }: RequestIdentity): string => `${topic}:${id}`;
+
+function withdrawRequests(matches: (request: RequestIdentity) => boolean): void {
+  for (const [key, request] of requestsInFlight) {
+    if (request && matches(request)) requestsInFlight.set(key, null);
+  }
+  requests = requests.filter(entry => !matches(entry));
+  emitChange();
+}
+
+function expired(pending: DappSessionRequest): boolean {
+  return requestsInFlight.get(requestKey(pending)) === null ||
+    (pending.expiry != null && pending.expiry * 1000 <= Date.now());
+}
+
+function requireLiveRequest(pending: DappSessionRequest): void {
+  if (expired(pending)) throw new Error("This request has expired. Start again from the site.");
+}
 
 class ManualReviewRequired extends Error {}
+
+type ExecutionContext = Awaited<ReturnType<typeof executionContext>>;
+
+async function signSiteMessage(
+  pending: DappSessionRequest,
+  { state, signer, rpc, chainId }: ExecutionContext
+) {
+  const { message } = firstParamObject(pending.request.params);
+  if (typeof message !== "string") {
+    throw new TypeError("xian_signMessage requires a message string");
+  }
+  if (isUnsafeMessageToSign(message)) {
+    throw new Error("refusing to sign a transaction-like payload as a plain message");
+  }
+  await rpc.assertLegacyMessageSigning(state.publicKey);
+  requireLiveRequest(pending);
+  return signer.signMessage(
+    createXianMessageSigningPayload({
+      account: state.publicKey,
+      chainId,
+      message
+    })
+  );
+}
 
 async function executeXianRequest(
   pending: DappSessionRequest,
@@ -397,7 +441,8 @@ async function executeXianRequest(
 ): Promise<unknown> {
   const { request } = pending;
   const context = await executionContext(authorization.chainId);
-  const { state, signer, rpc, chainId } = context;
+  requireLiveRequest(pending);
+  const { state, chainId } = context;
   if (authorization.account !== state.publicKey) {
     throw new Error("WalletConnect session is approved for a different account");
   }
@@ -428,23 +473,8 @@ async function executeXianRequest(
         }
       };
 
-    case "xian_signMessage": {
-      const { message } = firstParamObject(request.params);
-      if (typeof message !== "string") {
-        throw new TypeError("xian_signMessage requires a message string");
-      }
-      if (isUnsafeMessageToSign(message)) {
-        throw new Error("refusing to sign a transaction-like payload as a plain message");
-      }
-      await rpc.assertLegacyMessageSigning(state.publicKey);
-      return signer.signMessage(
-        createXianMessageSigningPayload({
-          account: state.publicKey,
-          chainId,
-          message
-        })
-      );
-    }
+    case "xian_signMessage":
+      return signSiteMessage(pending, context);
 
     case "xian_watchAsset": {
       const asset = parseWatchedAsset(firstParamObject(request.params));
@@ -463,25 +493,27 @@ async function executeXianRequest(
   }
 }
 
+/** Once recorded, a redelivery returns the same hash even if the relay lost the reply. */
+async function recordSitePayment(pending: DappSessionRequest, txHash: string, approval: SiteApproval): Promise<void> {
+  requireLiveRequest(pending);
+  await saveSentForSite(requestKey(pending), txHash, approval).catch(() => {
+    if (approval === "automatic") throw new ManualReviewRequired();
+  });
+}
+
 async function executeTransaction(
   pending: DappSessionRequest,
-  { state, rpc, privateKey, chainId }: Awaited<ReturnType<typeof executionContext>>,
+  { state, rpc, privateKey, chainId }: ExecutionContext,
   approval: SiteApproval
 ): Promise<unknown> {
   const { method, params } = pending.request;
   const fields = firstParamObject(params);
-  // Before it is sent: WalletConnect hands a request without an answer over again at the next start.
-  const onPreparedTransaction = ({ txHash }: PreparedTransaction) =>
-    saveSentForSite(requestKey(pending), txHash, approval).catch(() => {
-      if (approval === "automatic") throw new ManualReviewRequired();
-    });
-
   const options = {
     mode: fields.mode as BroadcastMode | undefined,
     waitForTx: fields.waitForTx as boolean | undefined,
     timeoutMs: fields.timeoutMs as number | undefined,
     pollIntervalMs: fields.pollIntervalMs as number | undefined,
-    onPreparedTransaction,
+    onPreparedTransaction: ({ txHash }: PreparedTransaction) => recordSitePayment(pending, txHash, approval),
   };
 
   switch (method) {
@@ -538,9 +570,7 @@ function authorizePendingRequest(
     throw new Error("WalletConnect session is no longer active");
   }
   // The site has reported a failure by then, and asks again: serving both would pay twice.
-  if (pending.expiry != null && pending.expiry * 1000 <= Date.now()) {
-    throw new Error("This request has expired. Start again from the site.");
-  }
+  requireLiveRequest(pending);
   const authorization = authorizeXianWalletConnectRequest({
     namespaces: session.namespaces,
     caipChainId: pending.caipChainId ?? "",
@@ -744,6 +774,7 @@ async function respondWithError(
   pending: DappSessionRequest,
   error: unknown
 ): Promise<void> {
+  if (requestsInFlight.get(requestKey(pending)) === null) return;
   await client.respondSessionRequest({
     topic: pending.topic,
     response: formatJsonRpcError(
@@ -785,6 +816,7 @@ async function serveRequest(
     const authorization = authorizePendingRequest(client, pending);
     const result = await executeXianRequest(pending, authorization, approval);
     const sent = sentTransaction(pending.request, result);
+    if (!SENDING_METHODS.has(pending.request.method)) requireLiveRequest(pending);
     await respondWithResult(client, pending, result).catch(error => {
       if (!sent) throw error;
     });
@@ -847,12 +879,16 @@ async function tryAutoApproveRequest(
 async function receiveRequest(client: WalletKitClient, event: WalletKitTypes.SessionRequest): Promise<void> {
   const key = requestKey(event);
   if (requestsInFlight.has(key) || requests.some(entry => requestKey(entry) === key)) return;
-  requestsInFlight.add(key);
+  requestsInFlight.set(key, event);
   try {
     await prepareRequest(client, event);
   } finally {
     requestsInFlight.delete(key);
   }
+}
+
+function watchesNativeCoin({ method, params }: XianProviderRequest): boolean {
+  return method === "xian_watchAsset" && parseWatchedAsset(firstParamObject(params)).contract === "currency";
 }
 
 async function prepareRequest(client: WalletKitClient, event: WalletKitTypes.SessionRequest): Promise<void> {
@@ -864,10 +900,7 @@ async function prepareRequest(client: WalletKitClient, event: WalletKitTypes.Ses
   }
   try {
     authorizePendingRequest(client, pending);
-    if (
-      pending.request.method === "xian_watchAsset" &&
-      parseWatchedAsset(firstParamObject(pending.request.params)).contract === "currency"
-    ) {
+    if (watchesNativeCoin(pending.request)) {
       // The native coin is in every wallet, and no site may rename it.
       await respondWithResult(client, pending, true);
       return;
@@ -898,7 +931,30 @@ async function prepareRequest(client: WalletKitClient, event: WalletKitTypes.Ses
     return;
   }
   pending = { ...pending, payout: await treasuryPayout(pending.request) };
+  if (expired(pending)) return;
   requests = [...requests, pending];
+  emitChange();
+}
+
+async function receiveProposal(client: WalletKitClient, proposal: WalletKitTypes.SessionProposal): Promise<void> {
+  const { id } = proposal;
+  preparingProposals.set(id, proposal);
+  const current = () => preparingProposals.get(id) === proposal;
+  try {
+    const granted = await approvedNamespacesForProposal(proposal);
+    if (!current()) return;
+    proposals = [...proposals.filter(entry => entry.id !== id), proposalSummary(proposal, granted)];
+  } catch (error) {
+    if (!current()) return;
+    const reason = error instanceof WalletConnectScopeError
+      ? getSdkError(error.reason)
+      : getSdkError("UNSUPPORTED_NAMESPACE_KEY");
+    await client.rejectSession({ id, reason });
+    if (!current()) return;
+    proposals = proposals.filter(entry => entry.id !== id);
+  } finally {
+    if (current()) preparingProposals.delete(id);
+  }
   emitChange();
 }
 
@@ -909,23 +965,7 @@ function attachListeners(client: WalletKitClient): void {
   listenersAttached = true;
 
   client.on("session_proposal", (proposal) => {
-    void (async () => {
-      try {
-        const granted = await approvedNamespacesForProposal(proposal);
-        proposals = [
-          ...proposals.filter((entry) => entry.id !== proposal.id),
-          proposalSummary(proposal, granted)
-        ];
-      } catch (error) {
-        const reason =
-          error instanceof WalletConnectScopeError
-            ? getSdkError(error.reason)
-            : getSdkError("UNSUPPORTED_NAMESPACE_KEY");
-        await client.rejectSession({ id: proposal.id, reason });
-        proposals = proposals.filter((entry) => entry.id !== proposal.id);
-      }
-      emitChange();
-    })();
+    void receiveProposal(client, proposal);
   });
 
   client.on("session_request", (event) => {
@@ -933,18 +973,18 @@ function attachListeners(client: WalletKitClient): void {
   });
 
   client.on("proposal_expire", ({ id }) => {
+    preparingProposals.delete(id);
     proposals = proposals.filter((entry) => entry.id !== id);
     emitChange();
   });
 
   client.on("session_request_expire", ({ id }) => {
-    requests = requests.filter((entry) => entry.id !== id);
-    emitChange();
+    withdrawRequests(entry => entry.id === id);
   });
 
   client.on("session_delete", ({ topic }) => {
-    requests = requests.filter((entry) => entry.topic !== topic);
-    void updateWalletConnectOrigin(topic, false).then(emitChange);
+    withdrawRequests(entry => entry.topic === topic);
+    void updateWalletConnectOrigin(topic, false).then(emitChange, () => undefined);
   });
 }
 
@@ -1125,6 +1165,7 @@ export async function approveWalletConnectProposal(id: number, replacedTopics: s
   const pending = claimPendingProposal(id);
   try {
     const approvedNamespaces = await approvedNamespacesForProposal(pending.raw);
+    if (!proposals.includes(pending)) throw new Error("This connection proposal has expired.");
     if (approvedNamespaces.xian?.chains?.join() !== pending.chains.join()) {
       throw new Error("The network changed. Reject this connection and connect again.");
     }
@@ -1171,7 +1212,7 @@ function claimPendingRequest(pending: DappSessionRequest): void {
   if (requestsInFlight.has(key)) {
     throw new Error("WalletConnect request is already being processed");
   }
-  requestsInFlight.add(key);
+  requestsInFlight.set(key, pending);
 }
 
 function finishPendingRequest(pending: DappSessionRequest): void {
@@ -1263,6 +1304,7 @@ export async function disconnectWalletConnectSession(topic: string): Promise<voi
     topic,
     reason: getSdkError("USER_DISCONNECTED")
   });
+  withdrawRequests(entry => entry.topic === topic);
   await updateWalletConnectOrigin(topic, false);
   emitChange();
 }

@@ -199,6 +199,10 @@ network with older rules, and files that hold only recovery keys, are left to th
   request. Each app has its own request IDs. A repeated delivery shares the
   original review, and a call that names an expected sender must match the
   session account. A rule you save stays with that account and chain.
+  Expired proposals and requests stay closed when a network check finishes
+  late. Disconnecting a site cancels its pending reviews. The wallet checks
+  expiry again before recording a payment for broadcast. Once that step
+  starts, the payment can still go through.
   Signed messages are bound to the chain and account.
 - **The SDK lives elsewhere.** Wire formats, RPC contracts and signing come from
   `xian-js`. Changes to them land there first.

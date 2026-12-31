@@ -14,6 +14,7 @@ type Handler = (event: unknown) => void;
 const mockHandlers = new Map<string, Handler>();
 const mockRespondSessionRequest = jest.fn(async (_input: unknown) => undefined);
 const mockBroadcast = jest.fn() as jest.Mock;
+const mockSignTransaction = jest.fn(async (_key: string, tx: unknown) => tx);
 const mockSigningChainId = jest.fn(async () => MOCK_CHAIN_ID) as jest.Mock;
 const mockEstimateChi = jest.fn() as jest.Mock;
 const mockGetState = jest.fn(async (..._key: unknown[]): Promise<unknown> => ({ status: "waiting", contract_name: "currency", amount: 5, to: "bob" }));
@@ -154,7 +155,7 @@ jest.mock("../rpc-client", () => ({
       };
     }
     async signTransaction(_privateKey: string, tx: unknown) {
-      return tx;
+      return mockSignTransaction(_privateKey, tx);
     }
     async sendSignedTransaction(tx: unknown, { onPreparedTransaction, ...options }: Record<string, unknown>) {
       await (onPreparedTransaction as jest.Mock | undefined)?.({ txHash: "SENT" });
@@ -191,6 +192,7 @@ import { ChainMismatchError } from "../rpc-client";
 import {
   approveWalletConnectProposal,
   approveWalletConnectRequest,
+  disconnectWalletConnectSession,
   getWalletConnectState,
   endOrphanedSessions,
   initializeWalletConnect,
@@ -505,6 +507,101 @@ describe("WalletConnect request resolution", () => {
       }
       expect(mockBroadcast).not.toHaveBeenCalled();
       expect(mockRespondSessionRequest.mock.calls).toEqual([[expired(id)]]);
+    });
+
+    it("cannot reappear when an estimate finishes after the expiry event", async () => {
+      await initializeWalletConnect();
+      const estimate = deferred<number>();
+      mockEstimateChi.mockImplementationOnce(() => estimate.promise);
+      const id = nextRequestId++;
+      deliverIntent(id, "topic", "xian_sendCall", TRANSFER);
+      await flush();
+      expect(mockEstimateChi).toHaveBeenCalled();
+      mockHandlers.get("session_request_expire")?.({ id });
+      estimate.resolve(22);
+      await flush();
+      await flush();
+      expect(queuedRequest(id)).toBeUndefined();
+      expect(mockBroadcast).not.toHaveBeenCalled();
+    });
+
+    it.each(["session_request_expire", "session_delete", "deadline"])(
+      "stops before recording or sending if %s happens during the approval's network check", async event => {
+        const deadline = inSeconds(60);
+        const id = await queueSendCall(TRANSFER, undefined, false, deadline);
+        const network = deferred<string>();
+        mockBroadcast.mockImplementation(async () => ({ submitted: true, txHash: "SENT", finalized: false }));
+        mockSigningChainId.mockImplementationOnce(() => network.promise);
+        const approval = approveWalletConnectRequest(queuedRequest(id)!);
+        await flush();
+        const clock = jest.spyOn(Date, "now");
+        try {
+          if (event === "deadline") clock.mockReturnValue(deadline * 1000);
+          else mockHandlers.get(event)?.({ id, topic: "topic" });
+          network.resolve(MOCK_CHAIN_ID);
+          await expect(approval).rejects.toThrow(/expired|no longer active/);
+        } finally {
+          clock.mockRestore();
+        }
+        expect(mockBroadcast).not.toHaveBeenCalled();
+        expect(mockSentForSites.has(`topic:${id}`)).toBe(false);
+        expect(queuedRequest(id)).toBeUndefined();
+      }
+    );
+
+    it("continues after another site disconnects and keeps a result sent before expiry", async () => {
+      const id = await queueSendCall(TRANSFER);
+      const network = deferred<string>();
+      mockSigningChainId.mockImplementationOnce(() => network.promise);
+      const broadcast = deferred<unknown>();
+      mockBroadcast.mockImplementation(() => broadcast.promise);
+      const approval = approveWalletConnectRequest(queuedRequest(id)!);
+      await flush();
+      mockHandlers.get("session_delete")?.({ topic: "other" });
+      network.resolve(MOCK_CHAIN_ID);
+      await flush();
+      expect(mockBroadcast).toHaveBeenCalledTimes(1);
+      mockHandlers.get("session_request_expire")?.({ id });
+      broadcast.resolve({ txHash: "SENT", submitted: true, admission: "accepted", finalized: false });
+      await expect(approval).resolves.toBe("SENT");
+    });
+
+    it("stops a prepared transaction if its request expires during signing", async () => {
+      const tx = { payload: {
+        sender: MOCK_ACCOUNT, chain_id: MOCK_CHAIN_ID, contract: "currency", function: "transfer", kwargs: {}, nonce: 1, chi_supplied: 10,
+      } };
+      const id = await queueRequest({ method: "xian_sendTransaction", params: { tx } });
+      const signing = deferred<typeof tx>();
+      mockSignTransaction.mockImplementationOnce(() => signing.promise);
+      mockBroadcast.mockImplementation(async () => ({ submitted: true, txHash: "SENT", finalized: false }));
+      const approval = approveWalletConnectRequest(queuedRequest(id)!);
+      await flush();
+      expect(mockSignTransaction).toHaveBeenCalledWith(expect.anything(), tx);
+      mockHandlers.get("session_request_expire")?.({ id });
+      signing.resolve(tx);
+      await expect(approval).rejects.toThrow("expired");
+      expect(mockBroadcast).not.toHaveBeenCalled();
+      expect(mockSentForSites.has(`topic:${id}`)).toBe(false);
+    });
+
+    it("drops the review as soon as the user disconnects the session locally", async () => {
+      const id = await queueSendCall(TRANSFER);
+      const review = queuedRequest(id)!;
+      await disconnectWalletConnectSession("topic");
+      expect(queuedRequest(id)).toBeUndefined();
+      await expect(approveWalletConnectRequest(review)).rejects.toThrow("not found");
+    });
+
+    it("withholds a signature if the site stops waiting during the signing check", async () => {
+      const id = await queueRequest({ method: "xian_signMessage", params: { message: "hi" } });
+      const signing = deferred<undefined>();
+      mockAssertMessages.mockImplementationOnce(() => signing.promise);
+      const approval = approveWalletConnectRequest(queuedRequest(id)!);
+      await flush();
+      mockHandlers.get("session_request_expire")?.({ id });
+      signing.resolve(undefined);
+      await expect(approval).rejects.toThrow("expired");
+      expect(mockRespondSessionRequest).not.toHaveBeenCalled();
     });
 
     it("is still answered with its transaction when that was sent", async () => {
@@ -1350,6 +1447,34 @@ describe("WalletConnect proposal resolution", () => {
     mockHandlers.get("proposal_expire")?.({ id });
 
     expect(getWalletConnectState().proposals.some((proposal) => proposal.id === id)).toBe(false);
+  });
+
+  it("does not restore a proposal that expired during the network lookup", async () => {
+    await initializeWalletConnect();
+    const network = deferred<string>();
+    mockSigningChainId.mockImplementationOnce(() => network.promise);
+    const id = nextProposalId++;
+    mockHandlers.get("session_proposal")?.({
+      id, params: { id, proposer: { metadata: { name: "Dapp" } }, requiredNamespaces: {} },
+    });
+    await flush();
+    mockHandlers.get("proposal_expire")?.({ id });
+    network.resolve(MOCK_CHAIN_ID);
+    await flush();
+    expect(getWalletConnectState().proposals.some(entry => entry.id === id)).toBe(false);
+  });
+
+  it("does not finish connecting when a proposal expires during approval", async () => {
+    const id = await queueProposal();
+    const network = deferred<string>();
+    mockSigningChainId.mockImplementationOnce(() => network.promise);
+    mockApproveSession.mockImplementation(async () => ({ topic: "stale" }));
+    const approval = approveWalletConnectProposal(id);
+    await flush();
+    mockHandlers.get("proposal_expire")?.({ id });
+    network.resolve(MOCK_CHAIN_ID);
+    await expect(approval).rejects.toThrow("expired");
+    expect(mockApproveSession).not.toHaveBeenCalled();
   });
 
   it("shows whether the proposing domain was verified", async () => {

@@ -8,6 +8,9 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- A delayed WalletConnect check can no longer reopen an expired review,
+  approve an expired connection or start a payment for a request that
+  expired while the wallet was checking the network or signing.
 - WalletConnect separates reviews from sites that use the same request ID
   and handles simultaneous deliveries of one request once. Each review
   gets its own tap delay and trust choice.
