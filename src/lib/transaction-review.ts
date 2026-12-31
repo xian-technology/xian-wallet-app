@@ -16,8 +16,8 @@ function contextKey(state: ReviewWalletState): string {
   return JSON.stringify([state.publicKey, state.rpcUrl, state.activeNetworkId, preset?.chainId]);
 }
 
-function requireContext(expected: string | null, current: string): void {
-  if (expected === null || expected !== current) {
+function requireContext(matches: boolean): void {
+  if (!matches) {
     throw new Error("Wallet account or network changed. Review the transaction again.");
   }
 }
@@ -25,6 +25,28 @@ function requireContext(expected: string | null, current: string): void {
 interface Review {
   key: string;
   sending: boolean;
+}
+
+/** A slow fee estimate must still belong to this exact review when we sign. */
+function signingRequest(
+  key: string, sender: string | undefined,
+  current: { current: string }, reviewed: { current: Review | null }
+) {
+  const approval = reviewed.current;
+  requireContext(approval?.key === key);
+  const check = () => requireContext(approval === reviewed.current && key === current.current);
+  if (!sender) throw new Error("No account selected.");
+  return {
+    sender,
+    loadMaterial: async () => {
+      check();
+      const material = await loadUnlockedWalletMaterial();
+      if (!material) throw new Error("Wallet is locked");
+      requireContext(key === contextKey(material.state));
+      check();
+      return material;
+    }
+  };
 }
 
 async function submitReview(
@@ -55,7 +77,9 @@ export function useTransactionReview(state: ReviewWalletState, reset: () => void
     reviewed.current = null;
     setPending(false);
     resetReview.current();
+    return () => { reviewed.current = null; };
   }, [key, state.unlocked]);
+  const signing = () => signingRequest(key, state.publicKey, current, reviewed);
   return {
     capture: () => key,
     confirm: (captured: string) => {
@@ -67,14 +91,7 @@ export function useTransactionReview(state: ReviewWalletState, reset: () => void
     pending,
     submit: (send: () => Promise<SendOutcome | undefined>) =>
       submitReview(reviewed, send, setPending),
-    loadMaterial: async () => {
-      const expected = reviewed.current?.key ?? null;
-      requireContext(expected, current.current);
-      const material = await loadUnlockedWalletMaterial();
-      if (!material) throw new Error("Wallet is locked");
-      requireContext(expected, contextKey(material.state));
-      requireContext(expected, current.current);
-      return material;
-    }
+    signing,
+    loadMaterial: () => signing().loadMaterial()
   };
 }

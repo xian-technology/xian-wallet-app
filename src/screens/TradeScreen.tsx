@@ -45,6 +45,7 @@ import { chiToSupply, type ChiEstimate, type SendOutcome } from "../lib/rpc-clie
 import { NATIVE_TOKEN_CONTRACT, estimateSpend, nativeShortfallMessage } from "../lib/native-fee";
 import { useWallet } from "../lib/wallet-context";
 import { saveDexAvailability } from "../lib/storage";
+import { sendCall } from "../lib/send-call";
 import { useTransactionReview } from "../lib/transaction-review";
 import {
   scheduleTransactionStatusToast,
@@ -134,8 +135,22 @@ function tradeSwapFunction(snapshot: WalletDexSnapshot, quote: DexQuote): string
     : "swapExactTokensForTokens";
 }
 
+/** A status label never doubles as permission to spend. */
+function tradeAction(
+  from: WalletDexTokenInfo | null, { quote, error }: ReturnType<typeof quoteFor>, amount: string, blocked: string | null
+): { label: string; action?: "approve" | "review" } {
+  if (!quote || !from) return { label: error && !amountError(amount) ? "No route" : "Enter amount" };
+  if (lacks(from, quote.amountIn)) return { label: `Not enough ${tokenSymbol(from)}` };
+  if (blocked) return { label: "Route unavailable" };
+  if (fixedUnits(from.allowance) < fixedUnits(quote.amountIn)) {
+    return { label: `Approve ${tokenSymbol(from)}`, action: "approve" };
+  }
+  return { label: "Review swap", action: "review" };
+}
+
 export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
-  const { state, rpc, refreshBalances, showToast, notifyActivityChanged } = useWallet();
+  const wallet = useWallet();
+  const { state, rpc, refreshBalances, showToast, notifyActivityChanged } = wallet;
   const styles = useStyles();
   const [step, setStep] = useState<Step>("draft");
   const review = useTransactionReview(state, () => setStep("draft"));
@@ -224,9 +239,6 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
   const blocked = snapshot && quoteState.quote
     ? blockedIntermediateToken(snapshot, quoteState.quote)
     : null;
-  const needsApproval = Boolean(from && quoteState.quote && fixedUnits(from.allowance) < fixedUnits(quoteState.quote.amountIn));
-  const insufficient = Boolean(from && quoteState.quote && lacks(from, quoteState.quote.amountIn));
-  const canReview = Boolean(quoteState.quote && !blocked && !needsApproval && !insufficient);
 
   const buildSwapKwargs = (quote: DexQuote): Record<string, unknown> => ({
     amountIn: fixed(quote.amountIn),
@@ -254,72 +266,28 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
   };
 
   const handleApprove = async () => {
-    review.confirm(review.capture());
-    if (!from || !quoteState.quote) {
-      setError("Enter a valid trade amount.");
-      return;
-    }
+    if (!from || !quoteState.quote || !review.confirm(review.capture())) return;
     setStep("approving");
     setError(null);
-    try {
-      const material = await review.loadMaterial();
-      const kwargs = {
-        amount: fixed(quoteState.quote.amountIn),
-        to: DEX_ROUTER,
-      };
-      const call = {
-        contract: from.contract,
-        function: "approve",
-        kwargs,
-      };
-      const approvalEstimate = await rpc.estimateChi({ sender: material.state.publicKey, ...call });
-      const result = await rpc.sendTransaction({
-        privateKey: material.privateKey,
-        ...call,
-        chi: chiToSupply(approvalEstimate),
-      });
-      const sentShown = showTransactionSentToast(showToast, state.dashboardUrl, result, {
-        sent: "Approval transaction sent.",
-      });
-      scheduleTransactionStatusToast(
-        showToast,
-        state.dashboardUrl,
-        result,
-        sentShown ? 1600 : 0,
-        {
-          finalized: "Approval finalized. Review and send the swap.",
-          accepted: "Approval accepted. Review and send the swap.",
-          failed: "Approval failed.",
-        }
-      );
-      if (result.txHash && (result.finalized || !transactionFailed(result))) {
-        notifyActivityChanged({ ...result, ...call, sender: material.state.publicKey });
-      }
-      if (transactionSucceeded(result)) {
-        successTap();
-        await refreshSnapshot();
-        setApprovalNotice("Approval complete. Review and send the swap.");
-        void refreshBalances();
-      } else {
-        if (transactionFailed(result)) errorTap();
-        setApprovalNotice(null);
-      }
-    } catch (caught) {
-      errorTap();
-      const result: SendOutcome = {
-        submitted: false,
-        admission: "unknown",
-        finalized: false,
-        message: caught instanceof Error ? caught.message : "Approval failed",
-      };
-      scheduleTransactionStatusToast(showToast, state.dashboardUrl, result, 0, {
-        failed: "Approval failed.",
-      });
-      setError(caught instanceof Error ? caught.message : "Approval failed");
+    const call = {
+      contract: from.contract,
+      function: "approve",
+      kwargs: { amount: fixed(quoteState.quote.amountIn), to: DEX_ROUTER },
+    };
+    const result = await sendCall({ wallet, dashboardUrl: state.dashboardUrl, review }, call, {
+      sent: "Approval transaction sent.",
+      finalized: "Approval finalized. Review and send the swap.",
+      accepted: "Approval accepted. Review and send the swap.",
+      failed: "Approval failed.",
+    });
+    if (transactionSucceeded(result)) {
+      await refreshSnapshot();
+      setApprovalNotice("Approval complete. Review and send the swap.");
+    } else {
       setApprovalNotice(null);
-    } finally {
-      setStep("draft");
+      if (transactionFailed(result) && result.message) setError(result.message);
     }
+    setStep("draft");
   };
 
   const handleReview = async (wanted = amount, canLower = isMax): Promise<void> => {
@@ -506,22 +474,14 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
 
   const quote = quoteState.quote;
   const priceImpact = quote ? Number(quote.priceImpact) * 100 : 0;
-  const primaryLabel = snapshotLoading
-    ? "Loading markets…"
+  const { label, action } = snapshotLoading
+    ? { label: "Loading markets…" }
     : tokens.length < 2
-      ? "No swap tokens"
-      : !quote
-        ? quoteState.error && !amountError(amount) ? "No route" : "Enter amount"
-        : insufficient
-          ? `Not enough ${tokenSymbol(from)}`
-          : blocked
-            ? "Route unavailable"
-            : needsApproval
-              ? `Approve ${tokenSymbol(from)}`
-              : "Review swap";
+      ? { label: "No swap tokens" }
+      : tradeAction(from, quoteState, amount, blocked);
   const notices: Array<{ tone: Tone; text: string } | false> = [
     snapshotError !== null && { tone: "warning", text: snapshotError },
-    approvalNotice !== null && canReview && { tone: "ok", text: approvalNotice },
+    approvalNotice !== null && action === "review" && { tone: "ok", text: approvalNotice },
     quoteState.error !== null && { tone: "warning", text: quoteState.error },
     blocked !== null && { tone: "danger", text: `Route unavailable: ${blocked} is fee-on-transfer.` },
     priceImpact >= HIGH_IMPACT && { tone: "danger", text: "This trade moves the price a lot. Consider a smaller one." },
@@ -539,11 +499,11 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
     <Screen
       footer={
         <Button
-          title={primaryLabel}
-          variant={needsApproval && !insufficient && !blocked ? "sign" : "primary"}
-          onPress={() => void (needsApproval ? handleApprove() : handleReview())}
+          title={label}
+          variant={action === "approve" ? "sign" : "primary"}
+          onPress={() => void (action === "approve" ? handleApprove() : handleReview())}
           loading={snapshotLoading}
-          disabled={snapshotLoading || (!canReview && !needsApproval)}
+          disabled={!action}
         />
       }
     >

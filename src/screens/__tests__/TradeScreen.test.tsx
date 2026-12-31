@@ -233,7 +233,7 @@ describe("TradeScreen", () => {
     await screen.findByText("Enter amount");
     expect(screen.getByLabelText("You receive: CON_FAR. Change")).toBeTruthy();
     await fireEvent.changeText(screen.getAllByPlaceholderText("0.00")[0], "1");
-    expect(await screen.findByText("No route")).toBeTruthy();
+    expect(await screen.findByLabelText("No route")).toBeDisabled();
     expect(screen.queryByText("Enter amount")).toBeNull();
   });
 
@@ -342,6 +342,47 @@ describe("TradeScreen", () => {
     await act(async () => oldNetwork());
     expect(screen.queryByText(/is not deployed/)).toBeNull();
     expect(screen.getByText("Enter amount")).toBeTruthy();
+  });
+
+  it("does not approve a token when the button says there is not enough to swap", async () => {
+    const screen = await render(<TradeScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />);
+    await screen.findByText("Enter amount");
+    await fireEvent.changeText(screen.getAllByPlaceholderText("0.00")[0], "1001");
+    const status = await screen.findByLabelText("Not enough XIAN");
+    await fireEvent.press(status);
+    expect(mockSendTransaction).not.toHaveBeenCalled();
+    expect(mockEstimateChi).not.toHaveBeenCalled();
+    expect(status).toBeDisabled();
+  });
+
+  it("reviews a swap that exactly matches the existing allowance", async () => {
+    xianBalance = "3000";
+    approved = true;
+    const screen = await render(<TradeScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />);
+    await screen.findByText("Enter amount");
+    await fireEvent.changeText(screen.getAllByPlaceholderText("0.00")[0], "2000");
+    await fireEvent.press(await screen.findByText("Review swap"));
+    expect(await screen.findByText("Swap summary")).toBeTruthy();
+    expect(mockSendTransaction).not.toHaveBeenCalled();
+  });
+
+  it("discards a token approval if the network changes while estimating its fee", async () => {
+    const view = () => <TradeScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />;
+    let finish!: () => void;
+    mockEstimateChi.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ estimated: 8000, supply: 8002 });
+    }));
+    const screen = await render(view());
+    await screen.findByText("Enter amount");
+    await fireEvent.changeText(screen.getAllByPlaceholderText("0.00")[0], "1");
+    await fireEvent.press(await screen.findByText("Approve XIAN"));
+    expect(mockEstimateChi).toHaveBeenCalledWith(expect.objectContaining({ sender: "sender" }));
+    const { state, ...wallet } = mockUseWallet() as { state: Record<string, unknown> };
+    mockUseWallet.mockReturnValue({ ...wallet, state: { ...state, activeNetworkId: "other", rpcUrl: "http://other" } });
+    await screen.rerender(view());
+    await act(async () => finish());
+    expect(mockSendTransaction).not.toHaveBeenCalled();
+    expect(screen.getByText("Approve XIAN")).toBeTruthy();
   });
 
   it("does not resend an unresolved swap from the same review", async () => {

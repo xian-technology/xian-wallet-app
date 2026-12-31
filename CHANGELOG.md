@@ -8,6 +8,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- **Trade** disables the approval button when there is too little to swap or the route is unavailable.
+- **Trade, staking and names** cancel approvals if you lock the wallet, change accounts or switch networks while the fee is being estimated.
 - **Activity** keeps new payments visible if an earlier refresh finishes late.
 - **Max** can send XIAN when more than half the balance is needed for the fee.
 - **Current network** lines up the RPC URL, chain ID and dashboard in one

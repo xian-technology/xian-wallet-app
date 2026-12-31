@@ -47,9 +47,9 @@ export async function sendCall(page: SendingPage, call: PageCall, labels: SendLa
 /** A failure before the transaction left the device is an outcome too. */
 async function attempt({ wallet: { rpc, notifyActivityChanged }, review }: SendingPage, call: PageCall, estimate?: ChiEstimate): Promise<SendOutcome> {
   try {
-    const material = await review.loadMaterial();
-    const sender = material.state.publicKey;
+    const { sender, loadMaterial } = review.signing();
     const chi = chiToSupply(estimate ?? await rpc.estimateChi({ sender, ...call }));
+    const material = await loadMaterial();
     const result = await rpc.sendTransaction({ privateKey: material.privateKey, ...call, chi });
     if (result.txHash && (result.finalized || !transactionFailed(result))) notifyActivityChanged({ ...result, ...call, sender });
     return result;

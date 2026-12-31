@@ -353,6 +353,21 @@ it("sends no permission when the user went back meanwhile", async () => {
   expect(sendTransaction).not.toHaveBeenCalled();
 });
 
+it("drops a staking allowance when the account changes during estimation", async () => {
+  const screen = await openAllow();
+  let finish!: () => void;
+  estimateChi.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ estimated: 3_000, supply: 3_002 });
+  }));
+  await press(screen, "Allow this amount");
+  expect(estimateChi).toHaveBeenCalledWith({ sender: ACCOUNT, ...stakingCalls.approve("5") });
+  wallet("cd".repeat(32));
+  await screen.rerender(<StakingScreen navigation={{ setOptions: jest.fn() } as never} route={{} as never} />);
+  await act(async () => finish());
+  expect(sendTransaction).not.toHaveBeenCalled();
+  expect(await screen.findByText("Nothing staked yet")).toBeTruthy();
+});
+
 it("opens no review for somebody who went elsewhere", async () => {
   withStake();
   const screen = await open();

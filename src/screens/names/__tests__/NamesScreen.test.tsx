@@ -103,6 +103,21 @@ it("registers a free name: approval of the price, review, then waiting for its s
   expect(estimateChi).toHaveBeenCalledTimes(2);
 });
 
+it("does not approve a name after the wallet locks during estimation", async () => {
+  const screen = await open();
+  await lookUp(screen, "alice");
+  let finish!: () => void;
+  estimateChi.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ estimated: 100, supply: 102 });
+  }));
+  await fireEvent.press(await screen.findByLabelText("Approve 5 XIAN"));
+  expect(estimateChi).toHaveBeenCalledWith({ sender: ACCOUNT, ...nameCalls.approve("5") });
+  mockMaterial.mockResolvedValue(null);
+  await act(async () => finish());
+  expect(sendTransaction).not.toHaveBeenCalled();
+  expect(await screen.findByLabelText("Approve 5 XIAN")).toBeTruthy();
+});
+
 it("registers a name forever, for its own price and with nothing to wait for", async () => {
   chain.offer!.approved = "5";
   const screen = await open();
