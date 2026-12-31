@@ -59,6 +59,24 @@ async function forSite(amount: number) {
 }
 const OPEN = /earlier transaction of this account is not confirmed yet.*after 10 minutes/;
 
+/** Hold the original broadcast through every assertion, then release its SDK deadline timer. */
+async function duringInterruptedSend(send: () => Promise<unknown>, check: () => Promise<void>) {
+  let release!: (response: Response) => void;
+  const response = new Promise<Response>(resolve => { release = resolve; });
+  const interrupted = new Promise<void>(sent => {
+    broadcast = () => { sent(); return response; };
+  });
+  const sending = send();
+  await interrupted;
+  broadcast = undefined;
+  try {
+    await check();
+  } finally {
+    release(json({ code: 1, hash: "", log: "test ended" }));
+    await sending;
+  }
+}
+
 beforeEach(async () => {
   [nonce, paid, onItsWay, loses] = [7, [], [], "nothing"];
   broadcast = undefined;
@@ -194,16 +212,12 @@ describe("an app that ends in the middle of a send", () => {
   });
 
   it("holds the nonce from before the broadcast on", async () => {
-    // The broadcast never returns: this app is gone.
-    await new Promise<void>((sent) => {
-      broadcast = () => { sent(); return new Promise(() => undefined); };
-      void start()(1);
+    await duringInterruptedSend(() => start()(1), async () => {
+      await expect(start()(2)).rejects.toThrow(OPEN);
+      minutes(10);
+      await expect(start()(2)).resolves.toMatchObject({ finalized: true });
+      expect(paid).toEqual([2]);
     });
-    broadcast = undefined;
-    await expect(start()(2)).rejects.toThrow(OPEN);
-    minutes(10);
-    await expect(start()(2)).resolves.toMatchObject({ finalized: true });
-    expect(paid).toEqual([2]);
   });
 
   it("frees the nonce when the transaction was never handed over", async () => {
@@ -220,12 +234,9 @@ describe("Activity", () => {
     .map((tx) => [tx.contract, (tx.payload as { kwargs: { amount: number } }).kwargs.amount, tx.local_status]);
 
   it.each([["the wallet", () => start()(1)], ["a site", () => forSite(1)]])("lists what %s sends before it goes out", async (_who, send) => {
-    // The broadcast never returns: this app is gone.
-    await new Promise<void>((sent) => {
-      broadcast = () => { sent(); return new Promise(() => undefined); };
-      void send();
+    await duringInterruptedSend(send, async () => {
+      expect(await listed()).toEqual([["currency", 1, "pending"]]);
     });
-    expect(await listed()).toEqual([["currency", 1, "pending"]]);
   });
 
   it("says that the node refused a transaction", async () => {
