@@ -8,6 +8,7 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- **Max** can send XIAN when more than half the balance is needed for the fee.
 - **Current network** lines up the RPC URL, chain ID and dashboard in one
   column. The panel and network forms now use the shorter **Chain ID** label.
 - The bottom tabs have equal space above the icons and below the labels.
