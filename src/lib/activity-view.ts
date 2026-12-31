@@ -85,7 +85,7 @@ function formatAmount(value: unknown): string | null {
   if (value === null || value === undefined || value === "") return null;
   if (typeof value === "bigint" || typeof value === "number") return formatNumber(value);
   const written = formatArgument(value).trim();
-  return written ? formatBalance(written, 18) : null;
+  return written ? formatBalance(written, "exact") : null;
 }
 
 export function isLocalUnindexed(tx: TxHistoryRecord): boolean {

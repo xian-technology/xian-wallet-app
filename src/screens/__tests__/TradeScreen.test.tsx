@@ -46,6 +46,7 @@ describe("TradeScreen", () => {
   let separatePool = false;
   // Enough XIAN for the swaps below and their fee (12_002 chi supplied at 20 = 600.1 XIAN).
   let xianBalance = "1000";
+  let precision = 8;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -54,6 +55,7 @@ describe("TradeScreen", () => {
     feeOnTransfer = false;
     separatePool = false;
     xianBalance = "1000";
+    precision = 8;
     mockLoadDexAvailability.mockImplementation(async () => null);
     mockSaveDexAvailability.mockImplementation(async () => undefined);
     mockLoadUnlockedWalletMaterial.mockImplementation(async () => ({
@@ -82,7 +84,7 @@ describe("TradeScreen", () => {
         "con_pairs.pairs:1:totalSupply": "100",
         "con_pairs.pairs:1:blockTimestampLast": "123",
         "con_pairs.pairs:1:creationTime": "2026-06-05",
-        "currency.metadata:precision": 8,
+        "currency.metadata:precision": precision,
         "con_wtt.metadata:precision": 8,
         "currency.approvals:sender:con_dex": approved ? "2000" : "0",
         "con_wtt.approvals:sender:con_dex": "0",
@@ -181,6 +183,21 @@ describe("TradeScreen", () => {
       expect(screen.getByText("Your XIAN balance does not cover the network fee (600.1 XIAN).")).toBeTruthy()
     );
     expect(screen.queryByText("Swap summary")).toBeNull();
+  });
+
+  it("shows all digits of the swap amount being reviewed", async () => {
+    approved = true;
+    precision = 30;
+    const amount = "1.000000000000000000000000000001";
+    const screen = await render(<TradeScreen navigation={{ navigate: jest.fn() } as never} route={{} as never} />);
+    await screen.findByText("Enter amount");
+    await fireEvent.changeText(screen.getAllByPlaceholderText("0.00")[0], amount);
+    await fireEvent.press(await screen.findByText("Review swap"));
+    await screen.findByText("Swap summary");
+    expect(mockEstimateChi).toHaveBeenLastCalledWith(expect.objectContaining({
+      kwargs: expect.objectContaining({ amountIn: { __fixed__: amount } })
+    }));
+    expect(screen.queryByText(`${amount} XIAN`)).toBeTruthy();
   });
 
   it("lets the network decide while a balance is unknown", async () => {

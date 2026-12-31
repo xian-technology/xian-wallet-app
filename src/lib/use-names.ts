@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { nameOffer, ownedNames, type NameOffer, type NameOwnerClient, type OwnedName } from "@xian-tech/client";
-import { activityNetworkKey } from "./local-activity";
+import { accountStorageKey } from "./local-activity";
+import { selectedAccountKey } from "./network-security";
 import { OperationQueue } from "./operation-queue";
 import { loadRememberedNames } from "./storage";
 import { useWallet } from "./wallet-context";
@@ -30,7 +31,8 @@ async function readNames(client: NameOwnerClient, account: string, key: string):
 /** The names of the account in use, and what a name costs on its network. */
 export function useNames() {
   const { state, rpc } = useWallet();
-  const key = activityNetworkKey(state);
+  const key = selectedAccountKey(state);
+  const storageKey = accountStorageKey(state);
   const account = state.publicKey ?? "";
   const current = useRef(key);
   current.current = key;
@@ -40,7 +42,7 @@ export function useNames() {
   /** One read at a time: a node answers only a few such questions at once. Null when it failed. */
   const reload = useCallback((): Promise<AccountNames | null> => queue.run(async () => {
     try {
-      const names = await readNames(rpc.accountReader(), account, key);
+      const names = await readNames(rpc.accountReader(), account, storageKey);
       if (current.current === key) setFound({ key, ...names, error: null });
       return names;
     } catch (caught) {
@@ -48,16 +50,20 @@ export function useNames() {
       if (current.current === key) setFound((before) => ({ ...(before.key === key ? before : { key }), error }));
       return null;
     }
-  }), [rpc, account, key, queue]);
+  }), [rpc, account, key, storageKey, queue]);
 
   useEffect(() => { void reload(); }, [reload]);
 
+  const currentNames = found.key === key ? found : undefined;
+  const { offer, owned, error }: Omit<Found, "key"> = currentNames ?? { error: null };
+  usePendingRegistration(currentNames, reload);
+  return { offer, owned, error, reload, key: storageKey };
+}
+
+function usePendingRegistration(found: Found | undefined, reload: () => Promise<AccountNames | null>) {
   useEffect(() => {
-    if (!found.owned?.names.some(({ expires }) => expires === null)) return;
+    if (!found?.owned?.names.some(({ expires }) => expires === null)) return;
     const timer = setTimeout(() => void reload(), START_TIME_DELAY_MS);
     return () => clearTimeout(timer);
   }, [found, reload]);
-
-  const { offer, owned, error }: Omit<Found, "key"> = found.key === key ? found : { error: null };
-  return { offer, owned, error, reload, key };
 }

@@ -93,3 +93,17 @@ it("forgets the names of the account before", async () => {
   await rerender({});
   expect(result.current.owned).toBeUndefined();
 });
+
+it("drops the old price and names when the same preset points to another chain", async () => {
+  const { result, rerender } = await renderHook(() => useNames());
+  await passes(0);
+  expect(result.current.offer).toEqual(offer);
+  mockOffer.mockRejectedValue(new Error("offline"));
+  mockUseWallet.mockReturnValue({ rpc, state: {
+    publicKey: "alice", rpcUrl: "http://node", activeNetworkId: "local",
+    networkPresets: [{ id: "local", chainId: "new" }]
+  } });
+  await rerender({});
+  await passes(0);
+  expect(result.current).toMatchObject({ offer: undefined, owned: undefined, error: "offline" });
+});

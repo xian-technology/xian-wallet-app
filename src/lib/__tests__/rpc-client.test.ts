@@ -511,6 +511,21 @@ describe("XianRpcClient", () => {
     await expect(client.getTransactionHistory("addr")).rejects.toThrow("no transaction history");
   });
 
+  it.each([
+    { code: 1, data: [] },
+    { code: 0, data: { items: null } },
+    { code: 0, data: [null] },
+    { code: 0, data: [{ sender: "addr", contract: "currency", function: "transfer", success: true }] },
+    { code: 0, data: [{ tx_hash: "A", sender: "addr", contract: "currency", function: "transfer", success: "false" }] }
+  ])("rejects unavailable or malformed history before displaying it %#", async ({ code, data }) => {
+    const response = { code, value: btoa(JSON.stringify(data)) };
+    global.fetch = jest.fn(async () => ({
+      ok: true, text: async () => JSON.stringify({ result: { response } })
+    })) as unknown as typeof fetch;
+    const client = new XianRpcClient("http://127.0.0.1:26657");
+    await expect(client.getTransactionHistory("addr")).rejects.toThrow("no transaction history");
+  });
+
   it("builds transaction-history queries from bracketed IPv6 loopback RPC URLs", async () => {
     global.fetch = jest.fn(async () => ({
       ok: true,

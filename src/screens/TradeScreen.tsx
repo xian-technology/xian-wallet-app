@@ -75,7 +75,7 @@ const SLIPPAGE_OPTIONS = [50, 100, 300, 500];
 const DEADLINE_OPTIONS = [10, 20, 30, 60];
 
 function formatTradeNumber(value: number | string): string {
-  if (typeof value === "string") return formatBalance(value, 18);
+  if (typeof value === "string") return formatBalance(value, "exact");
   if (!Number.isFinite(value)) {
     return "-";
   }
@@ -574,7 +574,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
               key={token.contract}
               title={tokenSymbol(token)}
               note={assetSubline(token)}
-              value={formatBalance(token.balance, 18)}
+              value={formatBalance(token.balance, "exact")}
               lead={<DexTokenAvatar token={token} tracked={isTracked(token)} />}
               selected={token.contract === chosen}
               onPress={() => selectToken(token)}
@@ -683,7 +683,7 @@ function TradeSide({ label, token, tracked, amount, onAmountChange, onMax, onSel
       <View style={styles.sideHead}>
         {/* Android cuts the last word of a label that has only the room it asked for. */}
         <Txt kind="label" tone="muted" style={{ flex: 1 }}>{label}</Txt>
-        {token && <Txt kind="note" tone="muted" numberOfLines={1}>{availableText(token.balance, 18)}</Txt>}
+        {token && <Txt kind="note" tone="muted" numberOfLines={1}>{availableText(token.balance, "exact")}</Txt>}
       </View>
       <View style={styles.sideBody}>
         <TextInput

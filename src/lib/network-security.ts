@@ -1,3 +1,20 @@
+/** A preset can change chains without changing its id or its RPC endpoint. */
+interface NetworkSelection {
+  activeNetworkId?: string;
+  rpcUrl?: string;
+  networkPresets?: ReadonlyArray<{ id: string; chainId?: string }>;
+}
+
+export function selectedNetworkKey(state: NetworkSelection): string {
+  const preset = state.networkPresets?.find((entry) => entry.id === state.activeNetworkId);
+  return JSON.stringify([state.activeNetworkId, state.rpcUrl, preset?.chainId]);
+}
+
+/** Scope in-memory reads and reviews to the same account on the same network. */
+export function selectedAccountKey(state: NetworkSelection & { publicKey?: string }): string {
+  return JSON.stringify([state.publicKey, selectedNetworkKey(state)]);
+}
+
 /** The RPC serves another chain than the active network was configured for. */
 export class ChainMismatchError extends Error {
   constructor(served: string, configured: string) {

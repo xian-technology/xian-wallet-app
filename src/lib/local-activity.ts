@@ -15,12 +15,21 @@ export interface SubmittedActivityTx extends Pick<SendOutcome, "txHash" | "admis
   message?: unknown;
 }
 
-export function activityNetworkKey(state: {
+interface ActivityScope {
   activeNetworkId?: string;
   rpcUrl: string;
   publicKey?: string;
-}): string {
+  networkPresets?: ReadonlyArray<{ id: string; chainId?: string }>;
+}
+
+/** Name hints and previous versions of the journal used this key. */
+export function accountStorageKey(state: ActivityScope): string {
   return `${state.activeNetworkId ?? state.rpcUrl}|${state.rpcUrl}|${state.publicKey ?? ""}`;
+}
+
+export function activityNetworkKey(state: ActivityScope): string {
+  const preset = state.networkPresets?.find(entry => entry.id === state.activeNetworkId);
+  return `${accountStorageKey(state)}|chain:${encodeURIComponent(preset?.chainId ?? "")}`;
 }
 
 function sanitizeActivityValue(value: unknown): unknown {
@@ -38,20 +47,14 @@ function sanitizeActivityValue(value: unknown): unknown {
   return value;
 }
 
-function normalizeTx(value: unknown): TxHistoryRecord | null {
+export function isHistoryRecord(value: unknown): value is TxHistoryRecord {
   if (!value || typeof value !== "object") {
-    return null;
+    return false;
   }
   const tx = value as Partial<TxHistoryRecord>;
-  if (
-    typeof tx.tx_hash !== "string" ||
-    typeof tx.sender !== "string" ||
-    typeof tx.contract !== "string" ||
-    typeof tx.function !== "string"
-  ) {
-    return null;
-  }
-  return tx as TxHistoryRecord;
+  return typeof tx.tx_hash === "string" && tx.tx_hash.trim() !== "" &&
+    typeof tx.sender === "string" && typeof tx.contract === "string" &&
+    typeof tx.function === "string" && typeof tx.success === "boolean";
 }
 
 async function loadStore(): Promise<LocalActivityStore> {
@@ -67,7 +70,7 @@ async function loadStore(): Promise<LocalActivityStore> {
     return Object.fromEntries(
       Object.entries(parsed as Record<string, unknown>).map(([key, value]) => [
         key,
-        Array.isArray(value) ? value.flatMap((entry) => normalizeTx(entry) ?? []) : []
+        Array.isArray(value) ? value.filter(isHistoryRecord) : []
       ])
     );
   } catch {
@@ -117,7 +120,12 @@ export function makeLocalActivityTx(input: SubmittedActivityTx): TxHistoryRecord
 
 export async function loadLocalActivityTxs(networkKey: string): Promise<TxHistoryRecord[]> {
   const store = await loadStore();
-  return store[networkKey] ?? [];
+  const current = store[networkKey] ?? [];
+  const oldKey = networkKey.replace(/\|chain:[^|]*$/, "");
+  if (oldKey === networkKey || !store[oldKey]) return current;
+  // Keep the original data separate. Only indexed history can confirm its chain.
+  const older = store[oldKey].map(tx => ({ ...tx, chainUnknown: true }));
+  return [...current, ...older];
 }
 
 export function saveLocalActivityTx(

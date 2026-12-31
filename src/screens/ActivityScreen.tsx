@@ -52,7 +52,7 @@ function ActivityRow({ tx, onPress }: { tx: TxHistoryRecord; onPress: () => void
   return (
     <Row
       title={label}
-      note={activitySubtitle(tx)}
+      note={tx.chainUnknown ? `Chain unknown · ${activitySubtitle(tx)}` : activitySubtitle(tx)}
       icon={icon}
       value={time === null ? undefined : timeOfDay(time)}
       // Only what is not simply done gets a mark in the list.
@@ -72,12 +72,13 @@ function TxDetail({ tx, explorer }: { tx: TxHistoryRecord; explorer: string | un
   return (
     <>
       <Statement lead={<RowIcon name={icon} />} title={label}><StatusPill tx={tx} /></Statement>
+      {tx.chainUnknown && <Banner tone="warning">This older entry has no saved chain ID.</Banner>}
       {failure && <Banner tone="danger">{failure}</Banner>}
       {facts.length > 0 && <Card>{facts.map((fact) => <Fact key={fact.label} {...fact} value={fact.value!} />)}</Card>}
       {others.length > 0 && <Card title="Other arguments">{others.map((fact) => <Fact key={fact.label} {...fact} value={fact.value!} />)}</Card>}
       <Card title="Receipt">{activityReceipt(tx).map((fact) => <Fact key={fact.label} {...fact} value={fact.value!} />)}</Card>
       {problem && <Banner tone="danger">{problem}</Banner>}
-      {explorer && (
+      {explorer && !tx.chainUnknown && (
         <Button
           title="View in explorer"
           icon="external-link"

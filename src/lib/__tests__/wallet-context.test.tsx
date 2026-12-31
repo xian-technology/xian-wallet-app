@@ -152,6 +152,9 @@ describe("what belongs to one network and account", () => {
     await act(async () => { await wallet.refresh(); void wallet.refreshBalances(); });
   };
   const xian = () => wallet.state.assetBalances.currency;
+  const configured = (chainId: string) => ({
+    ...on("a"), networkPresets: [{ ...on("a").networkPresets[0], chainId }]
+  });
 
   it("asks for no balance while the account has no address, and says why", async () => {
     node("a");
@@ -191,6 +194,7 @@ describe("what belongs to one network and account", () => {
 
   it.each([
     ["network", on("b")],
+    ["chain configured for the same RPC", configured("next")],
     ["account", on("a", "bob")]
   ])("forgets the balance when the %s changes", async (_what, next) => {
     const answerA = node("a");
@@ -214,6 +218,36 @@ describe("what belongs to one network and account", () => {
     await render(<WalletProvider><Page /></WalletProvider>);
     await wait(0);
     expect(wallet.stakeToFetch).toBe("5.5");
+  });
+
+  it("drops the previous chain's read and asks for balances when editing a preset in place", async () => {
+    const answer = node("a");
+    mockWallet = configured("first");
+    await render(<WalletProvider><Page /></WalletProvider>);
+    await wait(0);
+    mockWallet = configured("second");
+    await act(() => wallet.refresh());
+    await answer("500");
+    expect(xian()).toBeUndefined();
+    await answer("7");
+    expect(xian()).toBe("7");
+  });
+
+  it("does not show the old name or free stake while the edited network is unavailable", async () => {
+    node("a");
+    mockNodes.a!.accountReader = () => ({});
+    mockStakeToFetch.mockResolvedValueOnce("5.5").mockRejectedValueOnce(new Error("offline"));
+    mockNodes.a!.lookupAccount.mockResolvedValueOnce({ account: "alice", name: "first" })
+      .mockReturnValueOnce(new Promise(() => {}));
+    mockWallet = configured("first");
+    await render(<WalletProvider><Page /></WalletProvider>);
+    await wait(0);
+    expect(wallet.accountProfile?.name).toBe("first");
+    expect(wallet.stakeToFetch).toBe("5.5");
+    mockWallet = configured("second");
+    await act(() => wallet.refresh());
+    expect(wallet.stakeToFetch).toBeNull();
+    expect(wallet.accountProfile).toBeNull();
   });
 
   /** A node that has yet to answer for the icon of a token. */

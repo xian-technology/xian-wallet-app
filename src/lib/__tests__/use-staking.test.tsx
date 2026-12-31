@@ -91,6 +91,20 @@ describe("the staking of the account in use", () => {
     expect(result.current).toMatchObject({ overview: undefined, received: undefined, chiRate: null });
   });
 
+  it("does not keep another chain's rewards when an edited preset fails to load", async () => {
+    const { result, rerender } = await renderHook(() => useStaking());
+    await passes(0);
+    expect(result.current.received).toBe("3");
+    mockOverview.mockRejectedValue(new Error("offline"));
+    mockUseWallet.mockReturnValue({ rpc, state: {
+      publicKey: "alice", rpcUrl: "http://node", activeNetworkId: "local",
+      networkPresets: [{ id: "local", chainId: "new" }]
+    } });
+    await rerender({});
+    await passes(0);
+    expect(result.current).toMatchObject({ overview: undefined, received: undefined, chiRate: null, error: "offline" });
+  });
+
   it("drops an answer about the account before", async () => {
     let tell = (_: unknown) => {};
     mockOverview.mockImplementationOnce(() => new Promise((resolve) => { tell = resolve; }));

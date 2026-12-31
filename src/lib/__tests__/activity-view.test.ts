@@ -22,6 +22,13 @@ function tx(contract: string, fn: string, kwargs: Record<string, unknown> = {}, 
 const labelled = (facts: Array<{ label: string; value: string | null }>) => Object.fromEntries(facts.map(({ label, value }) => [label, value]));
 
 describe("what a transaction did", () => {
+  it("keeps all 30 decimal places in the transfer summary and receipt", () => {
+    const amount = "0.000000000000000000000000000001";
+    const payment = tx("currency", "transfer", { amount: { __fixed__: amount }, to: alice });
+    expect(activitySubtitle(payment)).toContain(amount);
+    expect(labelled(activityFacts(payment)).Amount).toBe(`${amount} XIAN`);
+  });
+
   it.each([
     [tx("currency", "transfer", { amount: { __fixed__: "1.5" }, to: alice }), "1.5 XIAN to bbbbbb…bbbb"],
     [tx("con_token", "approve", { amount: 7, to: "con_dex" }), "7 con_token for con_dex"],

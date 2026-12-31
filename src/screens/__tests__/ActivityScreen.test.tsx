@@ -43,6 +43,20 @@ function pendingTransfer() {
 const IN_LIST_AND_DETAIL = 2;
 
 describe("ActivityScreen", () => {
+  it("keeps an older local entry visible without linking it to the current explorer", async () => {
+    jest.mocked(AsyncStorage.getItem).mockResolvedValueOnce(JSON.stringify({
+      "first|http://first|sender": [{ ...firstNetworkTx, local: true }]
+    }));
+    mockUseWallet.mockReturnValue({
+      state: { ...firstNetwork, dashboardUrl: "http://current", networkPresets: [{ id: "first", chainId: "new" }] },
+      rpc: { getTransactionHistory: async () => [] }
+    });
+    const screen = await render(<ActivityScreen />);
+    await fireEvent.press(await screen.findByText("Chain unknown · con_first.record"));
+    expect(screen.getByText(/no saved chain ID/)).toBeTruthy();
+    expect(screen.queryByText("View in explorer")).toBeNull();
+  });
+
   it.each(["empty", "unavailable"])(
     "updates an open pending payment after indexed history was initially %s",
     async (initial) => {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { SendOutcome } from "./rpc-client";
 import { transactionFailed } from "./transaction-notifications";
 import { loadUnlockedWalletMaterial } from "./wallet-controller";
+import { selectedAccountKey } from "./network-security";
 
 interface ReviewWalletState {
   publicKey?: string;
@@ -9,11 +10,6 @@ interface ReviewWalletState {
   activeNetworkId?: string;
   unlocked?: boolean;
   networkPresets?: ReadonlyArray<{ id: string; chainId?: string }>;
-}
-
-function contextKey(state: ReviewWalletState): string {
-  const preset = state.networkPresets?.find((entry) => entry.id === state.activeNetworkId);
-  return JSON.stringify([state.publicKey, state.rpcUrl, state.activeNetworkId, preset?.chainId]);
 }
 
 function requireContext(matches: boolean): void {
@@ -42,7 +38,7 @@ function signingRequest(
       check();
       const material = await loadUnlockedWalletMaterial();
       if (!material) throw new Error("Wallet is locked");
-      requireContext(key === contextKey(material.state));
+      requireContext(key === selectedAccountKey(material.state));
       check();
       return material;
     }
@@ -66,7 +62,7 @@ async function submitReview(
 
 /** A review and its eventual signing key must belong to the same wallet context. */
 export function useTransactionReview(state: ReviewWalletState, reset: () => void) {
-  const key = contextKey(state);
+  const key = selectedAccountKey(state);
   const current = useRef(key);
   const estimating = useRef<symbol | null>(null);
   const reviewed = useRef<Review | null>(null);

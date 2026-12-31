@@ -54,14 +54,25 @@ export function formatNumber(
 export const DEFAULT_DECIMALS = 8;
 
 /** What there is of a token. A balance that could not be read is unknown, never 0. */
-export function availableText(raw: string | null | undefined, decimals: number): string {
+export function availableText(raw: string | null | undefined, decimals: number | "exact"): string {
   return raw == null ? "Balance unknown" : `${formatBalance(raw, decimals)} available`;
+}
+
+/** Reviews and receipts keep all digits. A compact balance uses the display preference. */
+type BalancePrecision = number | "exact" | undefined;
+
+function displayedFraction(digits: string, precision: BalancePrecision): string {
+  if (precision === "exact") return digits.replace(/0+$/, "");
+  const places = typeof precision === "number" && Number.isInteger(precision)
+    ? Math.min(Math.max(precision, 0), 18)
+    : DEFAULT_DECIMALS;
+  return digits.slice(0, places).replace(/0+$/, "");
 }
 
 /** A balance as written, cut to its decimals and never rounded up; the same as in the browser wallet. */
 export function formatBalance(
   raw: string | null | undefined,
-  decimals: number | undefined
+  decimals: BalancePrecision
 ): string {
   const value = raw?.trim();
   if (!value) {
@@ -73,14 +84,7 @@ export function formatBalance(
     return raw ?? "—";
   }
 
-  const decimalPlaces =
-    typeof decimals === "number" && Number.isInteger(decimals)
-      ? Math.min(Math.max(decimals, 0), 18)
-      : DEFAULT_DECIMALS;
-  const fraction =
-    decimalPlaces > 0
-      ? parts.fraction.slice(0, decimalPlaces).replace(/0+$/, "")
-      : "";
+  const fraction = displayedFraction(parts.fraction, decimals);
   const hasValue = parts.integer !== "0" || fraction !== "";
   const sign = parts.negative && hasValue ? "-" : "";
   const groupedInteger = groupIntegerDigits(parts.integer);

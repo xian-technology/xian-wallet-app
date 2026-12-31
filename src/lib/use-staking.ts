@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { rewardsReceived, stakingOverview, type StakingOverview } from "@xian-tech/client";
-import { activityNetworkKey } from "./local-activity";
+import { selectedAccountKey } from "./network-security";
 import { OperationQueue } from "./operation-queue";
 import { useAppState } from "./use-app-state";
 import { useWallet } from "./wallet-context";
@@ -25,7 +25,7 @@ const UNKNOWN: AccountStaking = { overview: undefined, received: undefined, chiR
 /** The staking of the account in use. */
 export function useStaking() {
   const { state, rpc } = useWallet();
-  const key = activityNetworkKey(state);
+  const key = selectedAccountKey(state);
   const account = state.publicKey ?? "";
   const front = useAppState() !== "background";
   const current = useRef(key);

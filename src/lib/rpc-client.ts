@@ -34,7 +34,7 @@ import {
   messageFromUnknown,
   type WalletAsset,
 } from "./assets";
-import { activityNetworkKey, makeLocalActivityTx, saveLocalActivityTx } from "./local-activity";
+import { activityNetworkKey, isHistoryRecord, makeLocalActivityTx, saveLocalActivityTx } from "./local-activity";
 import { assertRpcTransportAllowed, ChainMismatchError, requireConfiguredChain } from "./network-security";
 import { holdNonce, PENDING_SEND_MS, releaseNonce, type PendingSend } from "./pending-sends";
 import { SimulationFailedError, simulationFailure } from "./simulation";
@@ -112,6 +112,7 @@ export interface TxHistoryRecord {
   envelope?: unknown;
   /** Wallet-local fallback row for nodes without indexed transaction history. */
   local?: boolean;
+  chainUnknown?: boolean;
   local_status?: "pending" | "accepted" | "rejected" | "finalized";
 }
 
@@ -208,33 +209,13 @@ export class XianRpcClient {
     if (!response.ok) {
       throw new Error(`RPC error: ${response.status}`);
     }
-    const text = await response.text();
-    if (!text.trim()) {
-      return null;
-    }
-    let data: AbciResult;
     try {
-      data = JSON.parse(text);
+      const data: AbciResult = JSON.parse(await response.text());
+      const { code, value } = data?.result?.response ?? {};
+      if (code || !value) return null;
+      return JSON.parse(base64ToUtf8(value));
     } catch {
       return null;
-    }
-    const value = data?.result?.response?.value;
-    if (!value) {
-      return null;
-    }
-    let decoded = "";
-    try {
-      decoded = base64ToUtf8(value);
-    } catch {
-      return null;
-    }
-    if (!decoded.trim()) {
-      return null;
-    }
-    try {
-      return JSON.parse(decoded);
-    } catch {
-      return decoded;
     }
   }
 
@@ -246,17 +227,8 @@ export class XianRpcClient {
     const result = await this.abciQuery(
       `/txs_by_sender/${address}/limit=${limit}/offset=${offset}`
     );
-    if (Array.isArray(result)) {
-      return result as TxHistoryRecord[];
-    }
-    if (
-      result &&
-      typeof result === "object" &&
-      "items" in (result as Record<string, unknown>)
-    ) {
-      const items = (result as { items: unknown }).items;
-      return Array.isArray(items) ? (items as TxHistoryRecord[]) : [];
-    }
+    const items = result && typeof result === "object" && "items" in result ? result.items : result;
+    if (Array.isArray(items) && items.every(isHistoryRecord)) return items;
     // An account without transactions gets an empty list; a node without an index says something else.
     throw new Error("The node has no transaction history");
   }

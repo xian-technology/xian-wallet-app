@@ -1,6 +1,7 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
+  activityNetworkKey,
   findActivityTx,
   finalizeLocalActivityTx,
   loadLocalActivityTxs,
@@ -26,6 +27,25 @@ function mockActivityStorage() {
 }
 
 describe("local activity fallback", () => {
+  it("isolates edits of the same network and keeps older submissions without guessing their chain", async () => {
+    const tx = { tx_hash: "old", sender: "alice", contract: "currency", function: "transfer", success: true };
+    mockActivityStorage();
+    const key = (chainId: string) => activityNetworkKey({
+      activeNetworkId: "local", rpcUrl: "http://node", publicKey: "alice",
+      networkPresets: [{ id: "local", chainId }]
+    });
+    expect(await loadLocalActivityTxs(key("a"))).toEqual([]);
+    await saveLocalActivityTx("local|http://node|alice", tx);
+    for (const chain of ["a", "b"]) {
+      await saveLocalActivityTx(key(chain), { ...tx, tx_hash: chain });
+      expect(await loadLocalActivityTxs(key(chain))).toEqual([
+        expect.objectContaining({ tx_hash: chain }), { ...tx, chainUnknown: true }
+      ]);
+    }
+    expect((await loadLocalActivityTxs(key("a"))).map(row => row.tx_hash)).toEqual(["a", "old"]);
+    expect(await loadLocalActivityTxs("local|http://node|alice")).toEqual([tx]);
+  });
+
   it("builds a JSON-safe local transaction row", () => {
     const tx = makeLocalActivityTx({
       txHash: "TX-1",

@@ -8,6 +8,13 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ### Fixed
 
+- Editing a network's chain ID clears the previous chain's balances,
+  staking data and names even when the node URL stays the same.
+  Saved payments stay with the configured chain. Older local entries
+  without a saved chain ID remain visible as **Chain unknown**.
+- **Activity** warns when the node supplies incomplete transaction data.
+  Transaction details and swap reviews now show all 30 decimal places
+  when the amount needs them.
 - A late fee estimate cannot reopen an old transaction review after a lock,
   an account or network switch, or a more recent review.
 - **Trade** disables the approval button when there is too little to swap or the route is unavailable.

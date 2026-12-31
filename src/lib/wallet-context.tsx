@@ -35,6 +35,7 @@ import type { TxHistoryRecord } from "./rpc-client";
 import { updateAssetNetworkState, visibleAssetsForActiveNetwork } from "./assets";
 import { loadMissingAssetIcons } from "./asset-icons";
 import { rpcClientForState } from "./network-client";
+import { selectedAccountKey, selectedNetworkKey } from "./network-security";
 import { formatBalance } from "./format";
 import { successTap } from "./haptics";
 import { toastTime } from "./toast-time";
@@ -50,10 +51,6 @@ export type { StoredWalletState, Contact };
 
 /** An account may be listed twice, with its old and its new address. */
 export type WalletAccount = ShownWalletAccount;
-
-/** Whose balances these are. */
-const balanceOwner = ({ publicKey, activeNetworkId, rpcUrl }: Pick<WalletState, "publicKey" | "activeNetworkId" | "rpcUrl">) =>
-  JSON.stringify([publicKey || null, activeNetworkId, rpcUrl]);
 
 const addressState = ({ publicKey, addressUnchecked }: Pick<WalletState, "publicKey" | "addressUnchecked">): AddressState =>
   publicKey === undefined ? "none" : addressUnchecked ? "unchecked" : "checked";
@@ -263,7 +260,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       watchedAssets: walletState?.watchedAssets ?? [],
       assetNetworkStates: walletState?.assetNetworkStates ?? {},
       trustedDappPolicies: walletState?.trustedDappPolicies ?? [],
-      assetBalances: walletState && balanceOwner(walletState) === balanceOwner(prev) ? prev.assetBalances : {},
+      assetBalances: walletState && selectedAccountKey(walletState) === selectedAccountKey(prev) ? prev.assetBalances : {},
       contacts,
     }));
 
@@ -282,7 +279,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
     setState((prev) => ({ ...prev, balancesLoading: true }));
 
-    const owner = balanceOwner(walletState);
+    const owner = selectedAccountKey(walletState);
     const balanceResults = await rpcClientForState(walletState).getMultipleBalanceResults(
       walletState.publicKey,
       walletState.watchedAssets
@@ -292,7 +289,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     balancesShown.current = id;
     const lastCheckedAt = new Date().toISOString();
     const updated = await updateWalletState((latest) =>
-      balanceOwner(latest) !== owner
+      selectedAccountKey(latest) !== owner
         ? latest
         : balanceResults.reduce(
             (next, { contract, status, error }) =>
@@ -301,7 +298,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           ));
 
     // After a switch, the balances of the new owner are on their way.
-    setState((prev) => balanceOwner(prev) !== owner ? prev : {
+    setState((prev) => selectedAccountKey(prev) !== owner ? prev : {
       ...prev,
       // Without an answer, what is known stays.
       assetBalances: Object.fromEntries(balanceResults.map(({ contract, status, balance }) =>
@@ -342,15 +339,17 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   const open = state.unlocked && state.hasWallet && !state.loading;
   const { networkStatus, checkNetwork } = useNetworkStatus(rpcRef.current, open);
-  const accountProfile = useAccountProfile(rpcRef.current, state.publicKey, state.activeNetworkId, open, state.assetBalances);
-  const stakeFree = useStakeToFetch(rpcRef.current, state.publicKey, state.activeNetworkId, open, state.assetBalances);
+  const network = selectedNetworkKey(state);
+  const account = selectedAccountKey(state);
+  const accountProfile = useAccountProfile(rpcRef.current, state.publicKey, network, open, state.assetBalances);
+  const stakeFree = useStakeToFetch(rpcRef.current, state.publicKey, network, open, state.assetBalances);
 
   const reachable = open && networkStatus === "ready";
   const nodeWarning = useNetworkAccounts({
-    controller, network: JSON.stringify([state.activeNetworkId, state.rpcUrl]), address: addressState(state), open, watching: reachable, refresh
+    controller, network, address: addressState(state), open, watching: reachable, refresh
   });
   const { upgrade, checkUpgrade } = useUpgrade({
-    controller, account: balanceOwner(state), address: state.publicKey, watching: reachable && addressState(state) === "checked"
+    controller, account, address: state.publicKey, watching: reachable && addressState(state) === "checked"
   });
 
   const announceReceived = useCallback((received: ReceivedAmount[]) => {
@@ -364,7 +363,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   useLiveBalances({
     rpc: rpcRef.current,
-    account: balanceOwner(state),
+    account,
     address: state.publicKey,
     contracts: visibleAssetsForActiveNetwork(state).map(({ contract }) => contract),
     open,
