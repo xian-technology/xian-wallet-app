@@ -39,8 +39,11 @@ shows_page() {
   [ "$colors" -gt 50 ]
 }
 
+# A CI runner has a desktop portal that never answers. The window waits 30
+# seconds for the system's theme from it, so start without a session bus.
 launch() {
-  env HOME="$home" XDG_DATA_HOME="$home/data" "$@" "$wallet" >"$home/log" 2>&1 &
+  env HOME="$home" XDG_DATA_HOME="$home/data" \
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/nonexistent "$@" "$wallet" >"$home/log" 2>&1 &
   pid=$!
 }
 
@@ -89,8 +92,9 @@ cc -shared -fPIC -Wall -o "$broken_gbm" "$here/broken-gbm.c" \
 
 # Each case has its own screen and home folder, so they run together.
 cases=()
+screen=100
 for name in page broken-driver renderer-crash no-storage; do
-  xvfb-run -a "$0" "$wallet" "$name" &
+  xvfb-run -a -n $((screen++)) "$0" "$wallet" "$name" &
   cases+=($!)
 done
 status=0
