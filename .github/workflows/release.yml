@@ -36,14 +36,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ github.repository_owner }}/xian-js
-          ref: &sdk-ref 8ac99f989731be62e68141001c451d3f44fb9ee3
+          ref: &sdk-ref 8c5ff581fd021b9fdb923300000b6058b080b8ae
           path: xian-js
 
       - name: Check out xian-contracting
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ github.repository_owner }}/xian-contracting
-          ref: 22ab2132786756321cb440b114a094a29ea2fb8d
+          ref: edd47255d946dc732f84c7a7a1101dea60f60993
           path: xian-contracting
 
       - name: Set up Node.js
