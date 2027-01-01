@@ -350,41 +350,73 @@ describe("remembered names", () => {
 });
 
 describe("transactions sent for sites", () => {
-  it("keeps a manual send in memory until the next journal write succeeds", async () => {
-    let saved = JSON.stringify([["other:1", "OLD"]]);
+  const hash = "ab".repeat(32);
+  const old = "cd".repeat(32);
+  let saved: string | null;
+  beforeEach(() => {
+    saved = null;
     mockAsyncStorage.getItem.mockImplementation(async () => saved);
-    mockAsyncStorage.setItem.mockImplementationOnce(async () => { throw new Error("storage full"); });
     mockAsyncStorage.setItem.mockImplementation(async (...args: unknown[]) => { saved = String(args[1]); });
-    await expect(saveSentForSite("manual:1", "M", "manual")).rejects.toThrow("storage full");
-    await expect(loadSentForSite("manual:1")).resolves.toEqual("M");
-    await expect(loadSentForSite("other:1")).resolves.toEqual("OLD");
-    await saveSentForSite("next:1", "N");
-    expect(JSON.parse(saved)).toEqual([["next:1", "N"], ["manual:1", "M"], ["other:1", "OLD"]]);
+  });
+
+  it("uses only durable entries and never accepts a silent write failure", async () => {
+    saved = JSON.stringify([["other:1", old]]);
+    mockAsyncStorage.setItem.mockImplementationOnce(async () => { throw new Error("storage full"); });
+    await expect(saveSentForSite("manual:1", hash)).rejects.toThrow();
+    await expect(loadSentForSite("manual:1")).resolves.toBeUndefined();
+    mockAsyncStorage.setItem.mockImplementationOnce(async () => undefined);
+    await expect(saveSentForSite("manual:1", hash)).rejects.toThrow();
+    await expect(loadSentForSite("other:1")).resolves.toMatchObject({ txHash: old, status: "prepared" });
+    await saveSentForSite("manual:1", hash);
+    await expect(loadSentForSite("manual:1")).resolves.toMatchObject({ txHash: hash, status: "prepared" });
+    await expect(loadSentForSite("other:1")).resolves.toMatchObject({ txHash: old });
   });
 
   it("never replaces the site journal when reading it failed", async () => {
     const before = mockAsyncStorage.setItem.mock.calls.length;
     mockAsyncStorage.getItem.mockImplementationOnce(async () => { throw new Error("storage unavailable"); });
-    await expect(saveSentForSite("automatic:1", "A", "automatic")).rejects.toThrow("storage unavailable");
+    await expect(saveSentForSite("automatic:1", hash)).rejects.toThrow();
     expect(mockAsyncStorage.setItem.mock.calls).toHaveLength(before);
-    mockAsyncStorage.getItem.mockImplementation(async () => null);
     await expect(loadSentForSite("automatic:1")).resolves.toBeUndefined();
   });
 
-  it("remembers the newest 50, also when two are saved at once or the record is broken", async () => {
-    let saved: string | null = "{";
-    (mockAsyncStorage.getItem as jest.Mock).mockImplementation(async () => saved);
-    (mockAsyncStorage.setItem as jest.Mock).mockImplementation(async (...args: unknown[]) => { saved = String(args[1]); });
-    await expect(loadSentForSite("site:0")).resolves.toBeUndefined();
-    await Promise.all(Array.from({ length: 51 }, (_, id) => saveSentForSite(`site:${id}`, `HASH${id}`)));
-    await expect(loadSentForSite("site:0")).resolves.toBeUndefined();
-    await expect(loadSentForSite("site:1")).resolves.toBe("HASH1");
-    await expect(loadSentForSite("site:50")).resolves.toBe("HASH50");
-    await expect(loadSentForSite("other:50")).resolves.toBeUndefined();
-    for (const broken of ["null", "7", "[null, 3]"]) {
-      saved = broken;
-      await expect(loadSentForSite("site:50")).resolves.toBeUndefined();
-    }
+  it.each(["{", "null", "7", "[null, 3]", '[["site:1","broken"]]',
+    JSON.stringify([["s:1", hash, "bad-status", 1]])])("refuses a corrupt journal %s without replacing it", async broken => {
+    saved = broken;
+    await expect(loadSentForSite("site:0")).rejects.toThrow();
+    await expect(saveSentForSite("site:0", hash)).rejects.toThrow();
+    expect(saved).toBe(broken);
+  });
+
+  it("keeps live entries through a longer request expiry and discards only expired entries", async () => {
+    const start = Date.now();
+    const day = 86_400_000;
+    const clock = jest.spyOn(Date, "now").mockReturnValue(start);
+    try {
+      await saveSentForSite("short", hash);
+      const later = Math.ceil((start + 10 * day) / 1000);
+      await saveSentForSite("long", hash, "prepared", later);
+      clock.mockReturnValue(start + 7 * day);
+      await expect(loadSentForSite("short")).resolves.toBeUndefined();
+      await expect(loadSentForSite("long")).resolves.toMatchObject({ txHash: hash });
+      clock.mockReturnValue(later * 1000);
+      await expect(loadSentForSite("long")).resolves.toBeUndefined();
+    } finally { clock.mockRestore(); }
+  });
+
+  it("preserves live entries beyond 50 concurrent sends across a restart", async () => {
+    await Promise.all(Array.from({ length: 51 }, (_, id) => saveSentForSite(`site:${id}`, hash)));
+    await saveSentForSite("site:1", hash, "submitted");
+    await saveSentForSite("site:2", hash, "rejected");
+    let fresh!: typeof import("../storage");
+    jest.isolateModules(() => { fresh = require("../storage"); });
+    await expect(fresh.loadSentForSite("site:0")).resolves.toMatchObject({ status: "prepared" });
+    await expect(fresh.loadSentForSite("site:1")).resolves.toMatchObject({ status: "submitted", txHash: hash });
+    await expect(fresh.loadSentForSite("site:2")).resolves.toMatchObject({ status: "rejected" });
+    await expect(fresh.loadSentForSite("other:1")).resolves.toBeUndefined();
+    await expect(fresh.saveSentForSite("site:1", old)).rejects.toThrow();
+    await expect(fresh.saveSentForSite("site:0", old, "submitted")).rejects.toThrow();
+    await expect(fresh.saveSentForSite("site:1", hash, "rejected")).rejects.toThrow();
   });
 });
 

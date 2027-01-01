@@ -17,6 +17,11 @@ export interface PendingSend {
 type StoredSend = PendingSend & { at: number };
 
 const writes = new OperationQueue();
+export class NonceStorageError extends Error {}
+
+// A failed pre-broadcast hook proves the transaction never went out. If
+// cleanup itself fails, drop only these holds on the next successful write.
+const cancelled = new Set<string>();
 
 /** What still holds its nonce. The clock of a phone can be set back, which must not hold it for longer. */
 async function load(): Promise<StoredSend[]> {
@@ -39,11 +44,18 @@ const sameNonce = (one: PendingSend, other: PendingSend) =>
  */
 export function holdNonce(send: PendingSend): Promise<boolean> {
   return writes.run(async () => {
-    const sends = await load();
+    const sends = (await load()).filter(held => !cancelled.has(held.txHash));
     if (sends.some((held) => sameNonce(held, send))) return false;
     await AsyncStorage.setItem(PENDING_SENDS_KEY, JSON.stringify([...sends, { ...send, at: Date.now() }]));
+    cancelled.clear();
     return true;
+  }).catch(error => {
+    throw new NonceStorageError(error instanceof Error ? error.message : "Cannot save the transaction nonce.");
   });
+}
+
+export function cancelUnsentNonce(txHash: string): Promise<void> {
+  return releaseNonce(txHash).catch(() => { cancelled.add(txHash); });
 }
 
 export function releaseNonce(txHash: string): Promise<void> {

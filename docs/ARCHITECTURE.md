@@ -73,7 +73,20 @@ flowchart LR
   requires none, as sent by current WalletConnect SDKs, the wallet reads its
   optional ones and grants the part it supports. Queued or automatic requests
   are reauthorized against the live method, chain, and account before signing
-  or submission.
+  or submission. Before signing, read the current chain from the node with
+  a fresh client and compare it with the explicitly configured chain.
+- The site payment journal serializes durable read, reservation and outcome
+  updates for the pair of session topic and request ID. The wallet verifies
+  the saved hash before allowing broadcast. Prepared records (including
+  legacy hash pairs) block replay without asserting that submission succeeded.
+  New records remain for at least seven days and through the request expiry.
+  A failed preflight leaves the request open for manual retry. Other wallet
+  operations have no dependency on this journal.
+- Keep the simulation's fee policy with the review. The SDK verifies fee
+  fields and supplies a fallback reader for older nodes. Compute fees from
+  integer chi with exact decimal amounts. Admission reserves the supplied
+  budget rounded up, while the simulator reports the execution fee rounded
+  down. Private XIAN uses its stronger paid-only policy checks.
 
 ## Boundaries
 

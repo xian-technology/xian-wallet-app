@@ -9,7 +9,7 @@ let mockPlatform: PrivateWalletPlatform;
 const mockSend = jest.fn();
 const mockFeeCap = jest.fn();
 const mockEstimate = jest.fn();
-const mockChiRate = jest.fn();
+const mockFeePolicy = jest.fn();
 const mockGetState = jest.fn();
 const mockPin: PrivateNodePin = {
   version: 1, trust: "validating-node", rpc_url: "http://localhost/", chain_id: "chain",
@@ -46,8 +46,13 @@ jest.mock("../wallet-controller", () => ({
 jest.mock("../storage", () => ({
   updateWalletState: async (update: (state: object) => typeof mockStored) => (mockStored = update(mockStored)),
 }));
-beforeEach(() => { mockStored = wallet; mockMeanwhile = {}; });
-jest.mock("../network-client", () => ({ rpcClientForState: () => ({ sendCall: mockSend, estimatePrivateAllowance: mockEstimate, getChiRate: mockChiRate, getState: mockGetState }) }));
+beforeEach(() => {
+  mockGetState.mockClear().mockImplementation(async (_contract, variable) => variable === "balances" ? { __fixed__: "100" } : null);
+  mockFeePolicy.mockResolvedValue({ txFeeMode: "paid_metered", chiRate: 500n, maxTxChi: 200_000 });
+  mockStored = wallet;
+  mockMeanwhile = {};
+});
+jest.mock("../network-client", () => ({ rpcClientForState: () => ({ sendCall: mockSend, estimatePrivateAllowance: mockEstimate, getFeePolicy: mockFeePolicy, getState: mockGetState }) }));
 
 it("rejects a withdrawal over the selected network's maximum before proving or signing", async () => {
   const prove = jest.fn();
@@ -88,9 +93,9 @@ it("estimates the public allowance using the pinned network's budget", async () 
 
 it("reads the price of chi and the public XIAN from the selected node", async () => {
   createPrivatePayments(jest.fn());
-  mockChiRate.mockResolvedValueOnce(500n).mockResolvedValueOnce(null);
-  expect(await mockPlatform.chiRate!()).toBe(500);
-  expect(await mockPlatform.chiRate!()).toBeNull();
+  mockFeePolicy.mockResolvedValueOnce({ txFeeMode: "paid_metered", chiRate: 500n, maxTxChi: 200_000 }).mockResolvedValueOnce({ txFeeMode: "free_metered" });
+  expect(await mockPlatform.chiRate!()).toBe(500n);
+  await expect(mockPlatform.chiRate!()).rejects.toThrow("paid network");
   mockGetState.mockImplementation(async (_contract, variable) => (variable === "balances" ? { __fixed__: "1.5" } : null));
   expect(await mockPlatform.funds!("payer")).toEqual({ balance: "150000000", allowance: "0" });
   expect(mockGetState.mock.calls).toEqual([

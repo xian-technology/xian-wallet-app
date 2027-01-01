@@ -49,7 +49,7 @@ describe("SendScreen", () => {
         dashboardUrl: "http://127.0.0.1:8080"
       },
       rpc: {
-        getChiRate: jest.fn(async () => 20),
+        getFeePolicy: jest.fn(async () => ({ txFeeMode: "paid_metered", chiRate: 20n, maxTxChi: 200_000 })),
         lookupAccount: mockLookupAccount,
         estimateChi: mockEstimateChi,
         sendTransaction: mockSendTransaction
@@ -259,6 +259,19 @@ describe("SendScreen", () => {
       await fireEvent.press(await screen.findByText("Send transaction"));
       expect(mockSendTransaction).toHaveBeenCalledTimes(2);
     }
+  });
+
+  it("uses a free simulation to send the entire balance on Max", async () => {
+    mockEstimateChi.mockImplementation(async () => ({
+      estimated: 12, supply: 14, feePolicy: { txFeeMode: "free_metered", chiRate: 20n, maxTxChi: 200_000 },
+    }));
+    const screen = await render(<SendScreen navigation={{ navigate: jest.fn() } as never} route={{ params: { token: "currency" } } as never} />);
+    await fireEvent.changeText(screen.getByPlaceholderText("Name or address"), "ab".repeat(32));
+    await fireEvent.press(screen.getByText("Max"));
+    await fireEvent.press(screen.getByText("Review"));
+    expect(await screen.findByText("9007199254741993 XIAN")).toBeTruthy();
+    expect(screen.getByText("0 XIAN (12 chi)")).toBeTruthy();
+    expect(mockEstimateChi).toHaveBeenCalledTimes(1);
   });
 
   // Execution reserves the fee from the XIAN balance first; sending the whole

@@ -18,10 +18,11 @@ jest.mock("../wallet-controller", () => {
 
 const rpcUrl = process.env.XIAN_LIVE_SDK_RPC;
 const fundingKey = process.env.XIAN_WALLET_TEST_FUNDING_KEY;
-const liveTest = rpcUrl && fundingKey ? it : it.skip;
+const expectedChainId = process.env.XIAN_LIVE_SDK_CHAIN_ID;
+const liveTest = rpcUrl && fundingKey && expectedChainId ? it : it.skip;
 
 liveTest("signs, finalizes, and displays a decimal transfer through the mobile RPC client", async () => {
-  const client = new XianRpcClient(rpcUrl!);
+  const client = new XianRpcClient(rpcUrl!, { expectedChainId });
   const recipient = publicKeyFromPrivateKey(generatePrivateKey());
   const outcome = await client.sendTransaction({
     privateKey: fundingKey!,

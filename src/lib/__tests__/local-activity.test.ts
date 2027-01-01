@@ -77,15 +77,18 @@ describe("local activity fallback", () => {
       activeNetworkId: "local", rpcUrl: "http://node", publicKey: "alice",
       networkPresets: [{ id: "local", chainId }]
     });
-    expect(await loadLocalActivityTxs(key("a"))).toEqual([]);
+    await saveLocalActivityTx(key(""), { ...tx, tx_hash: "unpinned" });
+    const unpinned = { ...tx, tx_hash: "unpinned", chainUnknown: true };
+    expect(await loadLocalActivityTxs(key(""))).toEqual([unpinned]);
+    expect(await loadLocalActivityTxs(key("a"))).toEqual([unpinned]);
     await saveLocalActivityTx("local|http://node|alice", tx);
     for (const chain of ["a", "b"]) {
       await saveLocalActivityTx(key(chain), { ...tx, tx_hash: chain });
       expect(await loadLocalActivityTxs(key(chain))).toEqual([
-        expect.objectContaining({ tx_hash: chain }), { ...tx, chainUnknown: true }
+        expect.objectContaining({ tx_hash: chain }), unpinned, { ...tx, chainUnknown: true }
       ]);
     }
-    expect((await loadLocalActivityTxs(key("a"))).map(row => row.tx_hash)).toEqual(["a", "old"]);
+    expect((await loadLocalActivityTxs(key("a"))).map(row => row.tx_hash)).toEqual(["a", "unpinned", "old"]);
     expect(await loadLocalActivityTxs("local|http://node|alice")).toEqual([tx]);
   });
 

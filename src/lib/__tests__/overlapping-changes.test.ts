@@ -46,7 +46,7 @@ afterEach(() => jest.restoreAllMocks());
 
 it("keeps every other change while an account is renamed or gets new keys", async () => {
   const wallet = createWalletController(), { prototype } = XianClient;
-  await wallet.createWallet({ password: "wallet-password", privateKey: KEY });
+  await wallet.createWallet({ password: "wallet-password", privateKey: KEY, chainId: "strict-test" });
   jest.spyOn(prototype, "getChainId").mockResolvedValue("strict-test");
   const chain = new Map<string, unknown>([
     ["_accounts.policy", { version: 2, transition_chi: 4096, enrollment_open: true }],

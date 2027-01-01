@@ -35,7 +35,7 @@ let chain: StakingOverview | null;
 let balance: string | null;
 const estimateChi = jest.fn();
 const sendTransaction = jest.fn();
-const getChiRate = jest.fn();
+const getFeePolicy = jest.fn();
 const showToast = jest.fn();
 const refreshBalances = jest.fn(async () => undefined);
 const sent = () => sendTransaction.mock.calls.map(([{ contract, function: name, kwargs }]) => ({ contract, function: name, kwargs }));
@@ -45,7 +45,7 @@ function wallet(publicKey = ACCOUNT) {
   const state = { publicKey, rpcUrl: "http://node", activeNetworkId: "local", networkPresets: [], assetBalances: { currency: balance } };
   mockMaterial.mockImplementation(async () => ({ state, privateKey: "11".repeat(32) }));
   mockUseWallet.mockReturnValue({
-    state, rpc: { accountReader: () => "reader", estimateChi, sendTransaction, getChiRate }, refreshBalances, showToast, notifyActivityChanged: jest.fn()
+    state, rpc: { accountReader: () => "reader", estimateChi, sendTransaction, getFeePolicy }, refreshBalances, showToast, notifyActivityChanged: jest.fn()
   });
 }
 
@@ -58,7 +58,7 @@ beforeEach(() => {
   };
   mockSdk.stakingOverview.mockImplementation(async () => chain && structuredClone(chain));
   mockSdk.rewardsReceived.mockResolvedValue("3.5");
-  getChiRate.mockResolvedValue(500);
+  getFeePolicy.mockResolvedValue({ txFeeMode: "paid_metered", chiRate: 500n, maxTxChi: 200_000 });
   estimateChi.mockResolvedValue({ estimated: 3_000, supply: 3_002 });
   sendTransaction.mockImplementation(async ({ function: name, kwargs }) => {
     if (name === "approve") chain!.approved = kwargs.amount.__fixed__;

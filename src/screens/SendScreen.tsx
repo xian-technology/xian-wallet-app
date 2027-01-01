@@ -1,3 +1,4 @@
+import type { XianFeePolicy } from "@xian-tech/client";
 import React, { useEffect, useState } from "react";
 import { Keyboard, Pressable, View } from "react-native";
 import { normalizeXianRecipient, xianName, type NamedAccount } from "@xian-tech/client";
@@ -16,7 +17,7 @@ import { Sheet } from "../components/Sheet";
 import { TokenAvatar } from "../components/TokenAvatar";
 import { Txt } from "../components/Txt";
 import { availableText, formatBalance } from "../lib/format";
-import { formatFee } from "../lib/unused-chi";
+import { ReviewFees } from "../components/ReviewFees";
 import { chiToSupply, type ChiEstimate, type SendOutcome } from "../lib/rpc-client";
 import { NATIVE_TOKEN_CONTRACT, estimateSpend, nativeShortfallMessage } from "../lib/native-fee";
 import { useWallet } from "../lib/wallet-context";
@@ -45,7 +46,7 @@ interface ReviewedTransfer {
   recipient: NamedAccount;
   tokenSymbol: string;
   estimate: ChiEstimate;
-  chiRate: number | null;
+  feePolicy: XianFeePolicy;
 }
 
 type Step = { phase: "draft" } | { phase: "review" | "sending"; transfer: ReviewedTransfer };
@@ -100,11 +101,11 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
         function: "transfer",
         kwargs: { to: recipient.account, amount: value }
       });
-      const { estimate, chiRate, shortfall } = await estimateSpend({
+      const { estimate, feePolicy, shortfall } = await estimateSpend({
         balance: activeToken === NATIVE_TOKEN_CONTRACT ? state.assetBalances[NATIVE_TOKEN_CONTRACT] : null,
         amount: formatRuntimeInput(parsedAmount),
         estimate: (value) => rpc.estimateChi({ sender: state.publicKey!, ...transferOf(parseAmountInput(value)!) }),
-        chiRate: rpc.getChiRate(),
+        policy: () => rpc.getFeePolicy(),
       });
       if (shortfall && canLower && shortfall.max !== "0") {
         setAmount(shortfall.max);
@@ -113,7 +114,7 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
       if (shortfall) { setError(nativeShortfallMessage(shortfall)); return; }
       if (!review.confirm(context)) return;
       lightTap();
-      setStep({ phase: "review", transfer: { call: transferOf(parsedAmount), recipient, tokenSymbol, estimate, chiRate } });
+      setStep({ phase: "review", transfer: { call: transferOf(parsedAmount), recipient, tokenSymbol, estimate, feePolicy } });
     } catch (e) { setError(e instanceof Error ? e.message : "Estimation failed"); }
     finally { setEstimating(false); }
   };
@@ -181,7 +182,7 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
 
   if (step.phase === "review") {
     const { transfer } = step;
-    const { call, recipient, estimate, chiRate } = transfer;
+    const { call, recipient, estimate, feePolicy } = transfer;
     const asset = { contract: call.contract, symbol: transfer.tokenSymbol };
     const contact = state.contacts.find(({ address }) => address === call.kwargs.to);
     return (
@@ -203,7 +204,7 @@ export function SendScreen({ navigation, route }: RootStackScreenProps<"Send">) 
           )}
           <Fact label="To" value={call.kwargs.to} mono />
           <Fact label="Network" value={state.activeNetworkName ?? "Unknown"} />
-          <Fact label="Fee" value={formatFee(estimate.estimated, chiRate)} />
+          <ReviewFees estimate={estimate} policy={feePolicy} />
           <Fact label="Call" value={`${call.contract}.${call.function}`} mono />
         </Card>
       </Screen>

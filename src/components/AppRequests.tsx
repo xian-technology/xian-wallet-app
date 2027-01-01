@@ -8,6 +8,7 @@ import { Banner, type Tone } from "./Banner";
 import { Card, Fact } from "./Card";
 import { Group, ToggleRow } from "./Row";
 import { Txt } from "./Txt";
+import { formatFee } from "../lib/unused-chi";
 import { UnusedChiBanner } from "./UnusedChiBanner";
 import { dayName, timeOfDay } from "../lib/activity-view";
 import { jsonText } from "../lib/format";
@@ -18,6 +19,7 @@ import type { WalletConnectVerification } from "../lib/walletconnect-policy";
 import {
   approveWalletConnectProposal,
   approveWalletConnectRequest,
+  SITE_STORAGE_WARNING,
   onSiteRefused,
   onSiteTransactionSettled,
   openWalletConnectLinks,
@@ -176,6 +178,25 @@ function TrustToggles({ suggestion, scope, onChange }: TrustChoice & { suggestio
   );
 }
 
+function RequestCost({ request }: { request: DappSessionRequest }) {
+  const policy = request.feePolicy ?? null;
+  return (
+    <>
+      <Card>
+        <Fact label="Request" value={requestTitle(request)} mono />
+        <Fact label="Method" value={request.request.method} mono />
+        <Fact label="Network" value={request.chainId ?? "Active wallet network"} />
+        {request.chi !== undefined && <Fact label="Chi limit" value={String(request.chi ?? "Not estimated")} />}
+        {request.chiEstimate && <Fact label="Estimated fee" value={formatFee(request.chiEstimate.estimated, policy)} />}
+        {request.chi != null && <Fact label="Fee limit" value={formatFee(Number(request.chi), policy, true)} />}
+      </Card>
+      {request.chi != null && request.chiEstimate && (
+        <UnusedChiBanner supplied={Number(request.chi)} estimate={request.chiEstimate} feePolicy={policy} />
+      )}
+    </>
+  );
+}
+
 function SignatureFacts({ request, ...trust }: TrustChoice & { request: DappSessionRequest }) {
   const payload = requestPayload(request);
   return (
@@ -190,15 +211,7 @@ function SignatureFacts({ request, ...trust }: TrustChoice & { request: DappSess
           ))}
         </Card>
       )}
-      <Card>
-        <Fact label="Request" value={requestTitle(request)} mono />
-        <Fact label="Method" value={request.request.method} mono />
-        <Fact label="Network" value={request.chainId ?? "Active wallet network"} />
-        {request.chi !== undefined && <Fact label="Chi limit" value={String(request.chi ?? "Not estimated")} />}
-      </Card>
-      {request.chi != null && request.chiEstimate && (
-        <UnusedChiBanner supplied={Number(request.chi)} estimate={request.chiEstimate} chiRate={request.chiRate ?? null} />
-      )}
+      <RequestCost request={request} />
       <Card title="What you sign">
         <Txt kind="mono" tone="ink2">{payload.text}</Txt>
       </Card>
@@ -250,6 +263,7 @@ function SignatureQuestion({ request, sync }: { request: DappSessionRequest; syn
           { title: "Approve", variant: "sign", onPress: scope === "any" ? () => setConfirmingBroad(true) : sign, loading: busy, askedFor: request.id }
         ]}
       >
+        {request.storageUnavailable && <Banner tone="warning">{SITE_STORAGE_WARNING}</Banner>}
         <SignatureFacts request={request} scope={scope} onChange={setScope} />
       </AppDialog>
 

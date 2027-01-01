@@ -3,7 +3,7 @@ import * as Clipboard from "expo-clipboard";
 import * as Sharing from "expo-sharing";
 import * as Picker from "expo-document-picker";
 import { render, fireEvent, waitFor, act } from "@testing-library/react-native";
-import { PRIVATE_XIAN_ONE_PIECE, privateXianInvoiceFingerprint } from "@xian-tech/client/matrict-product";
+import { PRIVATE_XIAN_ONE_PIECE, privateXianInvoiceFingerprint, PrivatePaymentRefused, PrivatePaymentUnknown, privatePaymentMessage } from "@xian-tech/client/matrict-product";
 import { activityNetworkKey, finalizeLocalActivityTx } from "../../lib/local-activity";
 import { PrivatePaymentsScreen } from "../PrivatePaymentsScreen";
 
@@ -171,7 +171,7 @@ it("reviews a public withdrawal in exact XIAN with a capped public fee before si
 it.each([
   [{ finalized: true }, "Done. The XIAN is on the public account.", true],
   [{ finalized: true, failed: true }, "The transaction failed. No XIAN moved, but the network kept its fee.", false],
-  [{ finalized: false }, "Sent, but not confirmed yet. Do not send it again: check it below.", true]
+  [{ finalized: false }, privatePaymentMessage("unknown"), true]
 ])("says at the top how a payment ended (%j), and does not leave a sent one in the form", async (receipt, text, emptied) => {
   const answer = mockRun.getMockImplementation()!;
   mockRun.mockImplementation(async (cmd) => (cmd.action === "approve" ? { receipt: { hash: receiptHash, ...receipt } } : answer(cmd)));
@@ -188,6 +188,28 @@ it.each([
     expect(s.queryByText(text)).toBeNull();
   }
   expect(s.getByLabelText("Amount in XIAN").props.value).toBe(emptied ? "" : "0.00000013");
+});
+it.each([
+  [new PrivatePaymentRefused(receiptHash, "nonce is too low"), privatePaymentMessage("rejected", "nonce is too low")],
+  [new PrivatePaymentRefused(receiptHash, "nonce is too low: sensitive"), privatePaymentMessage("rejected")],
+  [new PrivatePaymentUnknown(receiptHash), privatePaymentMessage("unknown")],
+  [new Error("node sent sensitive data"), privatePaymentMessage("unknown")],
+])("uses curated messages after approval (%s)", async (error, text) => {
+  const answer = mockRun.getMockImplementation()!;
+  mockRun.mockImplementation(async (cmd) => {
+    if (cmd.action === "approve") throw error;
+    return answer(cmd);
+  });
+  const s = await render(<PrivatePaymentsScreen />);
+  await fireEvent.press(await s.findByText("Withdraw XIAN"));
+  await fireEvent.changeText(s.getByLabelText("Amount in XIAN"), "1");
+  await fireEvent.changeText(s.getByLabelText("Public XIAN account"), "a".repeat(64));
+  await fireEvent.changeText(s.getByLabelText("Private wallet password"), "secret");
+  await fireEvent.press(s.getByText("Review payment"));
+  await fireEvent.press(await s.findByText("Confirm"));
+  expect(await s.findByText(text)).toBeTruthy();
+  expect(s.queryByText(/sensitive/)).toBeNull();
+  expect(mockNotify).not.toHaveBeenCalled();
 });
 it("adds XIAN in two guided steps, each with its own review", async () => {
   const s = await render(<PrivatePaymentsScreen />);

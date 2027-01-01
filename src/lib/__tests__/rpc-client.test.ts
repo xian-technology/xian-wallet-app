@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 
+const mockGetFeePolicy = jest.fn(async () => ({ txFeeMode: "paid_metered", chiRate: 20n, maxTxChi: 200_000 }));
 const mockGetChainId = jest.fn() as jest.Mock;
 const mockGetTokenMetadata = jest.fn() as jest.Mock;
 const mockGetBalance = jest.fn() as jest.Mock;
@@ -26,6 +27,7 @@ jest.mock("@xian-tech/client", () => ({
     constructor(_opts: { rpcUrl: string }) {}
 
     getChainId = mockGetChainId;
+    getFeePolicy = mockGetFeePolicy;
     getTokenMetadata = mockGetTokenMetadata;
     getBalance = mockGetBalance;
     getTokenBalances = mockGetTokenBalances;
@@ -63,7 +65,7 @@ describe("chiToSupply", () => {
 
 // A node answers a question about a contract it does not have with nothing.
 describe("a contract the network does not have", () => {
-  const rpc = new XianRpcClient("http://127.0.0.1:26657");
+  const rpc = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local" });
   const nameless = { name: null, symbol: null, logoUrl: null, logoSvg: null };
   beforeEach(() => {
     mockGetTokenMetadata.mockImplementation(async () => nameless);
@@ -93,6 +95,7 @@ describe("XianRpcClient", () => {
   const originalFetch = global.fetch;
 
   beforeEach(() => {
+    mockGetFeePolicy.mockClear();
     mockGetChainId.mockReset();
     mockGetChainId.mockImplementation(async () => "xian-local");
     mockGetTokenMetadata.mockReset();
@@ -139,7 +142,7 @@ describe("XianRpcClient", () => {
       txHash: "ABC123"
     }));
 
-    const client = new XianRpcClient("http://127.0.0.1:26657");
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local" });
     const result = await client.sendTransaction({
       privateKey: "11".repeat(32),
       contract: "currency",
@@ -172,28 +175,48 @@ describe("XianRpcClient", () => {
     });
   });
 
-  it("reports the simulated chi and the chi to supply: the estimate plus the margin", async () => {
+  it("uses the simulation policy and cap, with no second policy lookup", async () => {
     const client = new XianRpcClient("http://127.0.0.1:26657");
+    const request = { sender: "a".repeat(64), contract: "currency", function: "transfer", kwargs: {} };
+    const simulation = { chi_used: 310, tx_fee_mode: "free_metered", chi_rate: "9007199254740997", estimated_fee: "0", max_tx_chi: 311 };
+    mockEstimateChi.mockImplementationOnce(async () => ({ estimated: 310, simulation }));
+    await expect(client.estimateChi(request)).resolves.toMatchObject({
+      estimated: 310, supply: 311, feePolicy: { txFeeMode: "free_metered", chiRate: 9007199254740997n, maxTxChi: 311 },
+    });
+    mockEstimateChi.mockImplementationOnce(async () => ({ estimated: 310, simulation: { ...simulation, estimated_fee: "1" } }));
+    await expect(client.estimateChi(request)).rejects.toThrow("Inconsistent");
+    expect(mockGetFeePolicy).not.toHaveBeenCalled();
+  });
+
+  it("refuses to infer free fees from a legacy simulation on an unreadable network", async () => {
+    const client = new XianRpcClient("http://127.0.0.1:26657");
+    mockGetFeePolicy.mockRejectedValueOnce(new Error("policy unavailable"));
+    mockEstimateChi.mockImplementationOnce(async () => ({ estimated: 12, simulation: { chi_used: 12 } }));
+    await expect(client.estimateChi({ sender: "a", contract: "currency", function: "transfer", kwargs: {} })).rejects.toThrow("policy unavailable");
+  });
+
+  it("reports the simulated chi and the chi to supply: the estimate plus the margin", async () => {
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local" });
     const request = { sender: "a".repeat(64), contract: "currency", function: "transfer", kwargs: {} };
 
     mockEstimateChi.mockImplementationOnce(async () => ({ estimated: 1000, simulation: { chi_used: 1000 } }));
-    await expect(client.estimateChi(request)).resolves.toEqual({ estimated: 1000, supply: 1002 });
+    await expect(client.estimateChi(request)).resolves.toMatchObject({ estimated: 1000, supply: 1002, feePolicy: { txFeeMode: "paid_metered", chiRate: 20n } });
   });
 
   it("supplies the larger margin for claiming a validator withdrawal", async () => {
-    const client = new XianRpcClient("http://127.0.0.1:26657");
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local" });
     const withdrawal = { sender: "a".repeat(64), contract: "validators", function: "claim_unbond", kwargs: {} };
 
     mockEstimateChi.mockImplementationOnce(async () => ({ estimated: 1000, simulation: { chi_used: 1000 } }));
-    await expect(client.estimateChi(withdrawal)).resolves.toEqual({ estimated: 1000, supply: 1120 });
+    await expect(client.estimateChi(withdrawal)).resolves.toMatchObject({ estimated: 1000, supply: 1120 });
   });
 
   it("caps the chi to supply at the transaction limit and refuses an estimate above it", async () => {
-    const client = new XianRpcClient("http://127.0.0.1:26657");
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local" });
     const request = { sender: "a".repeat(64), contract: "currency", function: "transfer", kwargs: {} };
 
     mockEstimateChi.mockImplementationOnce(async () => ({ estimated: 199_999, simulation: {} }));
-    await expect(client.estimateChi(request)).resolves.toEqual({ estimated: 199_999, supply: 200_000 });
+    await expect(client.estimateChi(request)).resolves.toMatchObject({ estimated: 199_999, supply: 200_000 });
     mockEstimateChi.mockImplementationOnce(async () => ({ estimated: 200_001, simulation: {} }));
     await expect(client.estimateChi(request)).rejects.toThrow(/exceeds the per-transaction limit/);
   });
@@ -201,7 +224,7 @@ describe("XianRpcClient", () => {
   // The simulator answers a failing call with status 1 and its chi; sending
   // it anyway executes, fails and pays that chi.
   it("refuses an estimate whose simulation fails, keeping its chi and reason", async () => {
-    const client = new XianRpcClient("http://127.0.0.1:26657");
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local" });
     const request = { sender: "a".repeat(64), contract: "currency", function: "transfer", kwargs: {} };
     mockEstimateChi.mockImplementationOnce(async () => ({
       estimated: 130,
@@ -217,6 +240,31 @@ describe("XianRpcClient", () => {
       supply: 132,
       failure: "AssertionError('Not enough coins to send.')"
     });
+  });
+
+  it.each([undefined, "", "  "])("reads without a configured ID (%s) but cannot sign or send", async expectedChainId => {
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId });
+    await expect(client.askChainId()).resolves.toBe("xian-local");
+    await expect(client.signingChainId()).rejects.toThrow("expected chain ID");
+    await expect(client.sendCall({privateKey: "11".repeat(32), contract: "currency", function: "transfer", kwargs: {}, chi: 500}))
+      .rejects.toThrow("expected chain ID");
+    expect(mockSendTx).not.toHaveBeenCalled();
+  });
+
+  it("requires correction of malformed stored IDs before signing", async () => {
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local " });
+    await expect(client.signingChainId()).rejects.toThrow("expected chain ID");
+  });
+
+  it("checks the live node and explicit payload again before signing", async () => {
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local" });
+    const sign = (chain_id: string) => client.signTransaction("11".repeat(32), {
+      payload: { chain_id, sender: "addr-11111111", nonce: 1, contract: "currency", function: "transfer", kwargs: {}, chi_supplied: 500 },
+    });
+    await expect(sign("other")).rejects.toThrow("another chain");
+    mockGetChainId.mockImplementation(async () => "switched");
+    await expect(sign("xian-local")).rejects.toThrow("switched");
+    expect(mockSignTx).not.toHaveBeenCalled();
   });
 
   // A network configured with a chain id is the user's statement of which
@@ -244,7 +292,7 @@ describe("XianRpcClient", () => {
   });
 
   it("rejects a conflicting explicit chain on an automatic call", async () => {
-    const client = new XianRpcClient("http://127.0.0.1:26657");
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local" });
     await expect(client.sendCall({
       privateKey: "11".repeat(32), chainId: "another-chain",
       contract: "currency", function: "transfer", kwargs: {}, chi: 500
@@ -256,7 +304,7 @@ describe("XianRpcClient", () => {
     const tx = { metadata: { signature: "ab".repeat(64) }, payload: {
       sender: "11".repeat(32), contract: "currency", function: "transfer", kwargs: { to: "bob" }, chain_id: "xian-local", nonce: 8, chi_supplied: 500,
     } };
-    const client = new XianRpcClient("http://127.0.0.1:26657");
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local" });
     mockBroadcastTx.mockImplementation(async () => ({ submitted: true, admission: "accepted", finalized: true }));
     await expect(client.sendSignedTransaction(tx, {
       onPreparedTransaction: async () => { throw new Error("storage full"); },
@@ -272,7 +320,7 @@ describe("XianRpcClient", () => {
     } };
     const order: string[] = [];
     mockBroadcastTx.mockImplementation(async () => { order.push("sent"); return { submitted: true, admission: "accepted", finalized: true }; });
-    await new XianRpcClient("http://127.0.0.1:26657").sendSignedTransaction(tx, {
+    await new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local" }).sendSignedTransaction(tx, {
       mode: "commit", onPreparedTransaction: async ({ txHash }) => { order.push(txHash); }
     });
     expect(order).toEqual([prepareTransaction(tx).txHash, "sent"]);
@@ -306,7 +354,7 @@ describe("XianRpcClient", () => {
       message: "rejected"
     }));
 
-    const client = new XianRpcClient("http://127.0.0.1:26657");
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local" });
     const result = await client.sendTransaction({
       privateKey: "11".repeat(32),
       contract: "currency",
@@ -330,7 +378,7 @@ describe("XianRpcClient", () => {
     mockSignTx.mockImplementation(async () => ({ payload: { nonce: 1 }, metadata: { signature: "sig" } }));
     mockBroadcastTx.mockImplementation(async () => ({ finalized: false, ...submission }));
     if (receipt) mockWaitForTx.mockImplementation(receipt);
-    const client = new XianRpcClient("http://127.0.0.1:26657");
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local" });
     return client.sendTransaction({
       privateKey: "11".repeat(32),
       contract: "currency",
@@ -427,7 +475,7 @@ describe("XianRpcClient", () => {
       logoSvg: "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'></svg>"
     }));
 
-    const client = new XianRpcClient("http://127.0.0.1:26657");
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local" });
     await expect(client.getTokenMetadata("con_token")).resolves.toEqual({
       name: "Example",
       symbol: "EXP",
@@ -440,7 +488,7 @@ describe("XianRpcClient", () => {
     mockGetState.mockImplementation(async () => "123");
     mockCall.mockImplementation(async () => 30);
 
-    const client = new XianRpcClient("http://127.0.0.1:26657");
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local" });
 
     await expect(client.getState("con_pairs", "pairs", ["1", "token0"])).resolves.toBe("123");
     await expect(client.call({
@@ -464,7 +512,7 @@ describe("XianRpcClient", () => {
     mockGetTokenBalances
       .mockImplementationOnce(async () => ({ items: page, total: 201 }))
       .mockImplementationOnce(async () => ({ items: [token("con_last")], total: 201 }));
-    const client = new XianRpcClient("http://127.0.0.1:26657");
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local" });
     const held = await client.getTokenBalances("addr");
     expect(held).toHaveLength(201);
     expect(held.at(-1)?.contract).toBe("con_last");
@@ -476,7 +524,7 @@ describe("XianRpcClient", () => {
 
   it("stops when a node promises more tokens than it sends", async () => {
     mockGetTokenBalances.mockImplementation(async () => ({ items: [], total: 5 }));
-    await expect(new XianRpcClient("http://127.0.0.1:26657").getTokenBalances("addr")).resolves.toEqual([]);
+    await expect(new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local" }).getTokenBalances("addr")).resolves.toEqual([]);
   });
 
   it("says when a node keeps no transaction history, instead of showing none", async () => {
@@ -485,7 +533,7 @@ describe("XianRpcClient", () => {
       text: async () => JSON.stringify({ result: { response: { code: 1, log: "Unknown query path: txs_by_sender", value: "AA==" } } }),
     })) as unknown as typeof fetch;
 
-    const client = new XianRpcClient("http://127.0.0.1:26657");
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local" });
     await expect(client.getTransactionHistory("addr")).rejects.toThrow("no transaction history");
   });
 
@@ -511,7 +559,7 @@ describe("XianRpcClient", () => {
         })
     })) as unknown as typeof fetch;
 
-    const client = new XianRpcClient("http://127.0.0.1:26657");
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local" });
     await expect(client.getTransactionHistory("addr")).resolves.toEqual([indexedTx]);
   });
 
@@ -521,7 +569,7 @@ describe("XianRpcClient", () => {
       text: async () => "not json",
     })) as unknown as typeof fetch;
 
-    const client = new XianRpcClient("http://127.0.0.1:26657");
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local" });
     await expect(client.getTransactionHistory("addr")).rejects.toThrow("no transaction history");
   });
 
@@ -536,7 +584,7 @@ describe("XianRpcClient", () => {
     global.fetch = jest.fn(async () => ({
       ok: true, text: async () => JSON.stringify({ result: { response } })
     })) as unknown as typeof fetch;
-    const client = new XianRpcClient("http://127.0.0.1:26657");
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "xian-local" });
     await expect(client.getTransactionHistory("addr")).rejects.toThrow("no transaction history");
   });
 

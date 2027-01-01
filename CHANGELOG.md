@@ -23,9 +23,19 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 - WalletConnect checks the sender a site names before preparing a transaction
   or sending a call. A saved rule stays with the approved account and chain
   if you switch wallets before the site receives its answer.
-- When the wallet cannot read or save its WalletConnect transaction record,
-  an automatic rule asks for manual approval. The wallet retries saving
-  manual transaction hashes on the next write.
+- Site payments wait until the wallet can read previous requests and save
+  the new transaction hash, including for manual approvals. After storage
+  recovers, approve again. Repeated requests get the saved hash and an
+  indication of whether submission was confirmed.
+- The wallet checks the configured chain ID against a live node before
+  signing. Enter the expected ID for older networks in **Settings → Networks**.
+  Older activity without an ID stays visible without an explorer link.
+- **Max** uses the full balance on free networks. Paid networks reserve the
+  supplied budget, including the margin, within the network's chi limit.
+  Reviews show estimated fees separately from any higher fee limit.
+- Private payments show a short explanation for recognized refusals and
+  tell you to check the status when the outcome is uncertain. Node response
+  text stays out of these notices.
 - Activity keeps private payment records and node messages out of pending,
   failed and indexed payment details. The next local journal update removes
   these fields from older entries without changing payment recovery data.

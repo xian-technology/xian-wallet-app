@@ -10,7 +10,7 @@ import { Group, Row, type RowProps } from "../../components/Row";
 import { AccountSeal } from "../../components/Seal";
 import { Txt } from "../../components/Txt";
 import { lightTap } from "../../lib/haptics";
-import { formatFee } from "../../lib/unused-chi";
+import { ReviewFees } from "../../components/ReviewFees";
 import type { AccountNames } from "../../lib/use-names";
 import { GUTTER, RADIUS, themed, useColors } from "../../theme";
 import { xian } from "./actions";
@@ -293,7 +293,7 @@ function PictureTiles({ account, avatar, pictures, busy, pick }: Pick<PicturesPa
 }
 
 export function ReviewPage({ account, step, offer }: { account: string; step: Extract<NamesStep, { at: "review" }>; offer: NameOffer | null | undefined }) {
-  const { change, estimate, chiRate } = step;
+  const { change, estimate, feePolicy } = step;
   const call = callOf(change);
   const picture = change.kind === "picture" ? change.picture : null;
   return (
@@ -303,7 +303,7 @@ export function ReviewPage({ account, step, offer }: { account: string; step: Ex
         {isPaid(change) && offer && <PriceFacts offer={offer} term={change.term} />}
         {picture && <Fact label="Picture" value={picture.title} />}
         {picture && <Fact label="Token" value={picture.avatar.replace(/^xsc005:/, "")} mono />}
-        <Fact label="Fee" value={formatFee(estimate.estimated, chiRate)} />
+        <ReviewFees estimate={estimate} policy={feePolicy} />
         <Fact label="Call" value={`${call.contract}.${call.function}`} mono />
       </Card>
     </>

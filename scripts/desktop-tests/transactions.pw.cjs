@@ -138,7 +138,7 @@ test("approve a validator allowance and sign a delegation only after review", as
 
 test("unlock a standalone account backup, keep its original address and sign as that account", async ({ desktop, page }) => {
   const { createAccountMaster, exportAccountMaster } = require("@xian-tech/client");
-  const account = createAccountMaster("strict-test", undefined, 0, "77".repeat(32), 2, 3);
+  const account = createAccountMaster("xian-local-1", undefined, 0, "77".repeat(32), 2, 3);
   const filePassword = "test account password";
   const sent = await openFundedAccount(page, desktop, {
     ["/get/_accounts.records:" + account.sender]: account.record,

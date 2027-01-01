@@ -1,3 +1,4 @@
+import type { XianFeePolicy } from "@xian-tech/client";
 import { fixedUnits } from "@xian-tech/dex";
 import { fixed } from "@xian-tech/client";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -17,7 +18,7 @@ import { Sheet } from "../components/Sheet";
 import { TokenAvatar } from "../components/TokenAvatar";
 import { Txt } from "../components/Txt";
 import { availableText, formatBalance, formatNumber } from "../lib/format";
-import { formatFee } from "../lib/unused-chi";
+import { ReviewFees } from "../components/ReviewFees";
 import { assetSubline } from "../lib/assets";
 import { fonts, RADIUS, themed, useColors, useScheme } from "../theme";
 import {
@@ -68,7 +69,7 @@ interface ReviewedSwap {
   function: string;
   kwargs: Record<string, unknown>;
   estimate: ChiEstimate;
-  chiRate: number | null;
+  feePolicy: XianFeePolicy;
 }
 
 const SLIPPAGE_OPTIONS = [50, 100, 300, 500];
@@ -322,7 +323,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
     const kwargs = buildSwapKwargs(quote);
     setError(null);
     try {
-      const { estimate, chiRate, shortfall } = await estimateSpend({
+      const { estimate, feePolicy, shortfall } = await estimateSpend({
         balance: from?.contract === NATIVE_TOKEN_CONTRACT ? from.balance : null,
         amount: quote.amountIn,
         estimate: (value) => rpc.estimateChi({
@@ -331,7 +332,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
           function: fn,
           kwargs: value === quote.amountIn ? kwargs : buildSwapKwargs(quoteFor(snapshot, fromToken, toToken, value).quote!),
         }),
-        chiRate: rpc.getChiRate(),
+        policy: () => rpc.getFeePolicy(),
       });
       if (shortfall && canLower && shortfall.max !== "0") {
         setAmount(shortfall.max);
@@ -344,7 +345,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
       if (!review.confirm(context)) return;
       setReviewedSwap({
         snapshot, fromToken, toToken, quote, function: fn, kwargs,
-        estimate, chiRate,
+        estimate, feePolicy,
       });
       lightTap();
       setStep("review");
@@ -438,7 +439,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
   }
 
   if (step === "review" && reviewedSwap) {
-    const { snapshot, fromToken, toToken, quote, function: fn, kwargs, estimate, chiRate } = reviewedSwap;
+    const { snapshot, fromToken, toToken, quote, function: fn, kwargs, estimate, feePolicy } = reviewedSwap;
     const reviewFrom = tokenByContract(snapshot, fromToken);
     const reviewTo = tokenByContract(snapshot, toToken);
     const minOut = (kwargs.amountOutMin as { __fixed__: string }).__fixed__;
@@ -465,7 +466,7 @@ export function TradeScreen({ navigation }: RootStackScreenProps<"Trade">) {
           <Fact label="Route" value={routeText(snapshot, quote)} />
         </Card>
         <Card>
-          <Fact label="Fee" value={formatFee(estimate.estimated, chiRate)} />
+          <ReviewFees estimate={estimate} policy={feePolicy} />
           <Fact label="Call" value={`${DEX_ROUTER}.${fn}`} mono />
         </Card>
       </Screen>

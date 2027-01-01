@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { rewardsReceived, stakingOverview, type StakingOverview } from "@xian-tech/client";
+import { rewardsReceived, stakingOverview, type StakingOverview, type XianFeePolicy } from "@xian-tech/client";
 import { selectedAccountKey } from "./network-security";
 import { OperationQueue } from "./operation-queue";
 import { useAppState } from "./use-app-state";
@@ -15,12 +15,12 @@ export interface AccountStaking {
   overview: StakingOverview | null | undefined;
   /** Rewards so far; null if the node keeps no history, undefined until it is known. */
   received: string | null | undefined;
-  chiRate: number | null;
+  feePolicy: XianFeePolicy | null;
   /** Why the last read failed. What was known before stays. */
   error: string | null;
 }
 
-const UNKNOWN: AccountStaking = { overview: undefined, received: undefined, chiRate: null, error: null };
+const UNKNOWN: AccountStaking = { overview: undefined, received: undefined, feePolicy: null, error: null };
 
 /** The staking of the account in use. */
 export function useStaking() {
@@ -41,7 +41,7 @@ export function useStaking() {
     const reading = queue.run(async () => {
       try {
         const overview = await stakingOverview(rpc.accountReader(), account);
-        learn({ overview, chiRate: await rpc.getChiRate(), error: null });
+        learn({ overview, feePolicy: await rpc.getFeePolicy().catch(() => null), error: null });
         return overview;
       } catch (error) {
         learn({ error: error instanceof Error ? error.message : String(error) });

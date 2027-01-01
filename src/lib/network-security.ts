@@ -23,8 +23,16 @@ export class ChainMismatchError extends Error {
   }
 }
 
-export function requireConfiguredChain(served: string, expected?: string): string {
-  if (expected && served !== expected) throw new ChainMismatchError(served, expected);
+export function expectedChainId(value?: string): string {
+  if (!value?.trim() || value !== value.trim()) {
+    throw new Error("Edit this network and enter the expected chain ID before signing. Confirm it with the network operator.");
+  }
+  return value;
+}
+
+export function requireConfiguredChain(served: string, configured?: string): string {
+  const expected = expectedChainId(configured);
+  if (served !== expected) throw new ChainMismatchError(served, expected);
   return served;
 }
 

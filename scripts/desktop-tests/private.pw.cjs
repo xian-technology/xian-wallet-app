@@ -4,7 +4,7 @@ const { test, expect, click, importKey } = require("./wallet.cjs");
 const password = "separate test password";
 const profile = {
   version: 1, trust: "validating-node", rpc_url: "http://127.0.0.1:26657/",
-  chain_id: "local", first_block_hash: "1".repeat(64), pool_id: "2".repeat(64)
+  chain_id: "xian-local-1", first_block_hash: "1".repeat(64), pool_id: "2".repeat(64)
 };
 
 // Give the SDK an empty, committed pool. The real private engine must create,

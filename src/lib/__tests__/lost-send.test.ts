@@ -39,7 +39,7 @@ let now: number;
 const minutes = (count: number) => { now += count * 60_000; };
 /** The app as it is after a start: only what is stored is left. */
 function start(): (amount: number, extra?: object) => Promise<{ finalized: boolean; admission: string }> {
-  const client = new XianRpcClient("http://127.0.0.1:26657");
+  const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "lossy" });
   client.receiptWithin = async (hash) => executed.has(hash!) ? { txHash: hash, success: true } as never : null;
   return (amount, extra) => client.sendTransaction({
     privateKey: PRIVATE_KEY, contract: "currency", function: "transfer",
@@ -51,7 +51,7 @@ const unlockedState = async () => (await jest.requireMock<{ loadUnlockedWalletMa
   .loadUnlockedWalletMaterial()).state;
 /** A site sends a transaction that it built itself. */
 async function forSite(amount: number) {
-  const client = new XianRpcClient("http://127.0.0.1:26657");
+  const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "lossy" });
   const { publicKey: sender } = await unlockedState();
   return client.sendSignedTransaction(await client.signTransaction(PRIVATE_KEY, {
     payload: { chain_id: "lossy", chi_supplied: 500, contract: "currency", function: "transfer", kwargs: { to: "ab".repeat(32), amount }, nonce, sender }
@@ -211,6 +211,18 @@ describe("an app that ends in the middle of a send", () => {
     await expect(start()(2)).resolves.toMatchObject({ finalized: true });
   });
 
+  it("preserves the journal error when even releasing the nonce fails and allows retry after storage recovers", async () => {
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "lossy" });
+    const call = { privateKey: PRIVATE_KEY, contract: "currency", function: "transfer", kwargs: { to: "ab".repeat(32), amount: 1 }, chi: 500 };
+    await expect(client.sendCall({ ...call, onPreparedTransaction: async () => {
+      jest.spyOn(AsyncStorage, "setItem").mockRejectedValueOnce(new Error("disk full"));
+      throw new Error("journal failed");
+    } })).rejects.toThrow("journal failed");
+    expect(paid).toEqual([]);
+    await expect(client.sendCall(call)).resolves.toMatchObject({ admission: "accepted" });
+    expect(paid).toEqual([1]);
+  });
+
   it("holds the nonce from before the broadcast on", async () => {
     await duringInterruptedSend(() => start()(1), async () => {
       await expect(start()(2)).rejects.toThrow(OPEN);
@@ -221,7 +233,7 @@ describe("an app that ends in the middle of a send", () => {
   });
 
   it("frees the nonce when the transaction was never handed over", async () => {
-    const client = new XianRpcClient("http://127.0.0.1:26657");
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "lossy" });
     const call = { privateKey: PRIVATE_KEY, contract: "currency", function: "transfer", kwargs: { to: "ab".repeat(32), amount: 1 }, chi: 500 };
     await expect(client.sendCall({ ...call, onPreparedTransaction: async () => { throw new Error("journal full"); } })).rejects.toThrow("journal full");
     await expect(start()(2)).resolves.toMatchObject({ finalized: true });

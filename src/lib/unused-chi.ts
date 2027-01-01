@@ -1,4 +1,5 @@
-import { formatNumber } from "./format";
+import { executionFee, feeReservation, type XianFeePolicy } from "@xian-tech/client";
+import { formatBalance, formatNumber } from "./format";
 
 /**
  * What a chi limit costs beyond what the call needs. Since execution revision
@@ -43,27 +44,33 @@ export function unusedChiCost(input: {
   return { supplied, estimated, unused, extraChi, severity };
 }
 
-/** A chi amount with its approximate XIAN cost at `chiRate` chi per XIAN. */
-export function formatChiWithXian(value: number | bigint | null, chiRate: number | null): string {
+/** The SDK checks both the simulation's execution fee and its network cap. */
+export function formatChiWithXian(value: number | bigint | null, policy: XianFeePolicy | null): string {
   if (value == null) return "Not provided";
   const formatted = formatNumber(value);
-  if (typeof value !== "number" || !chiRate) return formatted;
-  return `${formatted} (~${formatNumber(value / chiRate)} XIAN)`;
+  if (!policy || value > policy.maxTxChi) return formatted;
+  return `${formatted} (~${formatBalance(executionFee(value, policy), "exact")} XIAN)`;
 }
 
-/** What a fee fact says: its XIAN first, the chi it stands for behind. */
-export function formatFee(chi: number | bigint | null, chiRate: number | null): string {
+export function formatFee(chi: number | bigint | null, policy: XianFeePolicy | null, budget = false): string {
   if (chi == null) return "Not provided";
   const amount = `${formatNumber(chi)} chi`;
-  return typeof chi === "number" && chiRate ? `${formatNumber(chi / chiRate)} XIAN (${amount})` : amount;
+  if (!policy) return `Fee unavailable (${amount})`;
+  const cost = budget ? feeReservation(chi, policy) : executionFee(chi, policy);
+  return `${formatBalance(cost, "exact")} XIAN (${amount})`;
+}
+
+/** Private payments have a separate, paid-only approval with a verified chi cap. */
+export function formatPrivateFee(chi: number, rate: string | number | null): string {
+  return formatFee(chi, rate ? { txFeeMode: "paid_metered", chiRate: BigInt(rate), maxTxChi: chi } : null, true);
 }
 
 /** The sentence that tells the user what the unused chi costs, or null when nothing does. */
-export function unusedChiWarning(cost: UnusedChiCost, chiRate: number | null): string | null {
-  if (cost.severity === "none") {
+export function unusedChiWarning(cost: UnusedChiCost, policy: XianFeePolicy | null): string | null {
+  if (cost.severity === "none" || policy?.txFeeMode !== "paid_metered") {
     return null;
   }
-  const extra = formatChiWithXian(cost.extraChi, chiRate);
+  const extra = formatChiWithXian(cost.extraChi, policy);
   const needed = `${formatNumber(cost.estimated)} chi`;
   if (cost.severity === "high") {
     const multiple = formatNumber(Math.round(cost.supplied / cost.estimated));

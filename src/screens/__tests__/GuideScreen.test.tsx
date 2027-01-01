@@ -53,17 +53,18 @@ it("asks for a node, says why one didn't work and goes on once it answers", asyn
   mockWallet = { ...start, networkStatus: "unreachable" };
   const screen = await render(page());
   expect(screen.getByText("Connect to a network")).toBeTruthy();
-  // Most people have an address and nothing else.
-  expect(screen.queryByLabelText("Chain ID")).toBeNull();
-  await fireEvent.press(screen.getByText("More settings"));
   expect(screen.getByLabelText("Chain ID")).toBeTruthy();
   await fireEvent.press(screen.getByText("Connect"));
   expect(await screen.findByText(/Enter the full address of a node/)).toBeTruthy();
 
   await fireEvent.changeText(screen.getByLabelText("Node address"), " https://node.example/ ");
   await fireEvent.press(screen.getByText("Connect"));
+  expect(await screen.findByText(/enter the expected chain ID/)).toBeTruthy();
+  expect(mockRefresh).not.toHaveBeenCalled();
+  await fireEvent.changeText(screen.getByLabelText("Chain ID"), " local-2 ");
+  await fireEvent.press(screen.getByText("Connect"));
   await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
-  expect(mockStored).toMatchObject({ rpcUrl: "https://node.example/", networkPresets: [local, { name: "node.example", rpcUrl: "https://node.example/" }] });
+  expect(mockStored).toMatchObject({ rpcUrl: "https://node.example/", networkPresets: [local, { name: "node.example", chainId: "local-2", rpcUrl: "https://node.example/" }] });
   const { activeNetworkId, networkPresets } = mockStored as unknown as typeof start.state;
 
   await now(screen, { networkStatus: "checking", state: { ...start.state, activeNetworkId, networkPresets } });
@@ -75,6 +76,7 @@ it("asks for a node, says why one didn't work and goes on once it answers", asyn
   expect(screen.getByText("This node belongs to another network than the chain ID says.")).toBeTruthy();
 
   // A second try corrects the same network.
+  await fireEvent.changeText(screen.getByLabelText("Chain ID"), "local-2");
   await fireEvent.changeText(screen.getByLabelText("Node address"), "https://right.example");
   await fireEvent.press(screen.getByText("Connect"));
   await waitFor(() => expect(mockStored).toMatchObject({ activeNetworkId, rpcUrl: "https://right.example" }));
@@ -91,6 +93,7 @@ it("shows the address again that didn't answer before the app was closed, and ca
   expect(screen.getByLabelText("Node address").props.value).toBe("https://node.example");
   // Its name came from the address, so it goes with it.
   mockStored = { activeNetworkId: own.id, rpcUrl: own.rpcUrl, networkPresets: [local, own] };
+  await fireEvent.changeText(screen.getByLabelText("Chain ID"), "local-2");
   await fireEvent.changeText(screen.getByLabelText("Node address"), "https://right.example");
   await fireEvent.press(screen.getByText("Connect"));
   await waitFor(() => expect(mockStored.networkPresets).toEqual([local, expect.objectContaining({ id: own.id, name: "right.example", rpcUrl: "https://right.example" })]));

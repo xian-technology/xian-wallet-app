@@ -36,7 +36,7 @@ describe("TradeScreen", () => {
   const mockCall = jest.fn() as jest.Mock;
   const mockEstimateChi = jest.fn() as jest.Mock;
   const mockSendTransaction = jest.fn() as jest.Mock;
-  const mockGetChiRate = jest.fn() as jest.Mock;
+  const mockGetFeePolicy = jest.fn() as jest.Mock;
   const mockRefreshBalances = jest.fn(async () => undefined) as jest.Mock;
   const mockShowToast = jest.fn() as jest.Mock;
   const mockNotifyActivityChanged = jest.fn() as jest.Mock;
@@ -112,7 +112,7 @@ describe("TradeScreen", () => {
       };
     });
     mockCall.mockImplementation(async () => 30);
-    mockGetChiRate.mockImplementation(async () => 20);
+    mockGetFeePolicy.mockImplementation(async () => ({ txFeeMode: "paid_metered", chiRate: 20n, maxTxChi: 200_000 }));
     mockEstimateChi.mockImplementation(async (...args: unknown[]) => {
       const [request] = args as [{ contract: string }];
       const estimated = request.contract === "con_dex" ? 12_000 : 8_000;
@@ -153,7 +153,7 @@ describe("TradeScreen", () => {
         call: mockCall,
         estimateChi: mockEstimateChi,
         sendTransaction: mockSendTransaction,
-        getChiRate: mockGetChiRate,
+        getFeePolicy: mockGetFeePolicy,
       },
       refreshBalances: mockRefreshBalances,
       showToast: mockShowToast,

@@ -351,6 +351,10 @@ describe("networks", () => {
     expect(mockUpdateWalletState).not.toHaveBeenCalled();
     await fireEvent(screen.getByLabelText("Allow HTTP data transfers"), "valueChange", true);
     await fireEvent.press(screen.getByText("Save"));
+    expect(screen.getByText(/enter the expected chain ID/)).toBeTruthy();
+    expect(mockUpdateWalletState).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByLabelText("Chain ID"), "office-test");
+    await fireEvent.press(screen.getByText("Save"));
     await waitFor(() => expect(mockGoBack).toHaveBeenCalled());
     expect(savedState()).toMatchObject({ rpcUrl: "http://rpc.example" });
   });

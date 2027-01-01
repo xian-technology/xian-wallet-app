@@ -79,7 +79,7 @@ class Network {
 const app = () => createWalletController();
 async function imported(input: { privateKey?: string; mnemonic?: string } = { privateKey: KEY }): Promise<Network> {
   const network = new Network();
-  await app().createWallet({ password: PASSWORD, ...input });
+  await app().createWallet({ chainId: "strict-test", password: PASSWORD, ...input });
   await app().meetNetwork();
   return network;
 }
@@ -145,7 +145,7 @@ describe("the way of an old account to its new keys on the phone", () => {
     const [june, python] = [phraseKey(0, 1), phraseKey(3, 3)];
     network.listed = new Set([june, python].map(publicKeyFromPrivateKey));
     const wallet = app();
-    await wallet.createWallet({ password: PASSWORD, mnemonic: PHRASE });
+    await wallet.createWallet({ chainId: "strict-test", password: PASSWORD, mnemonic: PHRASE });
     expect(await wallet.meetNetwork()).toEqual({ changed: true, contradiction: false });
     await wallet.meetNetwork();
     expect(await wallet.meetNetwork()).toEqual({ changed: false, contradiction: false });
@@ -162,7 +162,7 @@ describe("the way of an old account to its new keys on the phone", () => {
     const network = new Network(), { policy } = network;
     network.listed = new Set([phraseKey(0, 0), phraseKey(1, 0)].map(publicKeyFromPrivateKey));
     network.policy = null;
-    await app().createWallet({ password: PASSWORD, mnemonic: PHRASE });
+    await app().createWallet({ chainId: "strict-test", password: PASSWORD, mnemonic: PHRASE });
     await app().meetNetwork();
     await app().addAccount();
     expect(await app().getUpgrade()).toEqual({ publicKey: publicKeyFromPrivateKey(phraseKey(1, 0)), others: [], state: "none" });
@@ -229,7 +229,7 @@ describe("the way of an old account to its new keys on the phone", () => {
 
     const empty = new Network();
     empty.records = network.records;
-    await app().createWallet({ password: PASSWORD });
+    await app().createWallet({ chainId: "strict-test", password: PASSWORD });
     await app().meetNetwork();
     await expect(app().openAccountFile(file, FILE_PASSWORD)).rejects.toThrow(/not the current keys/);
     expect(await app().openAccountFile(next, FILE_PASSWORD)).toEqual({ publicKey: ADDRESS });
@@ -257,7 +257,7 @@ describe("a new account on the phone", () => {
   beforeEach(() => { network = new Network(); network.listed.clear(); });
 
   it("has its address before the first contact, sends like any other, and comes back from twelve words", async () => {
-    const { mnemonic } = await app().createWallet({ password: PASSWORD });
+    const { mnemonic } = await app().createWallet({ chainId: "strict-test", password: PASSWORD });
     expect(mnemonic!.split(" ")).toHaveLength(12);
     expect(shown()).toEqual({ publicKey: NEW(0, mnemonic), missing: null, list: [["Account 1", NEW(0, mnemonic)]] });
     // An old network might need another address, so nothing is signed before it answered.
@@ -273,7 +273,7 @@ describe("a new account on the phone", () => {
     expect(opening).toMatchObject({ payload: { sender: NEW(0, mnemonic), function: "transfer" }, metadata: { auth: { scheme: "xian_account_opening_v1" } } });
 
     mockDevice.state = mockDevice.session = null;
-    await app().createWallet({ password: PASSWORD, mnemonic });
+    await app().createWallet({ chainId: "strict-test", password: PASSWORD, mnemonic });
     await app().meetNetwork();
     expect(shown().publicKey).toBe(NEW(0, mnemonic));
     // Its keys are on the chain by now, so the next transaction does not bring them again.
@@ -282,7 +282,7 @@ describe("a new account on the phone", () => {
   }, 60_000);
 
   it("keeps its address without a node and against one that lies, and refuses to sign for that one", async () => {
-    await app().createWallet({ password: PASSWORD, mnemonic: PHRASE });
+    await app().createWallet({ chainId: "strict-test", password: PASSWORD, mnemonic: PHRASE });
     await app().meetNetwork();
     network.down = true;
     await expect(app().meetNetwork()).rejects.toThrow("offline");
@@ -304,21 +304,26 @@ describe("a new account on the phone", () => {
   }, 60_000);
 
   it("follows the network, also when another chain answers", async () => {
-    await app().createWallet({ password: PASSWORD, mnemonic: PHRASE });
+    await app().createWallet({ chainId: "strict-test", password: PASSWORD, mnemonic: PHRASE });
     await app().meetNetwork();
     network.chain = "old-test";
+    await expect(app().meetNetwork()).rejects.toThrow("Nothing was signed");
+    const state = mockDevice.state!;
+    state.networkPresets.find(p => p.id === state.activeNetworkId)!.chainId = network.chain;
     network.policy = null;
     await app().meetNetwork();
     expect(shown().publicKey).toBe(OLD(0));
     expect((await pay()).metadata).toEqual({ signature: expect.any(String) });
     network.chain = "strict-test";
+    const latest = mockDevice.state!;
+    latest.networkPresets.find(p => p.id === latest.activeNetworkId)!.chainId = network.chain;
     network.policy = { version: 2, transition_chi: 4096 };
     await app().meetNetwork();
     expect(shown().publicKey).toBe(NEW(0));
   }, 60_000);
 
   it("is added with one tap, is ready at once, and can be left and removed", async () => {
-    await app().createWallet({ password: PASSWORD, mnemonic: PHRASE });
+    await app().createWallet({ chainId: "strict-test", password: PASSWORD, mnemonic: PHRASE });
     await app().meetNetwork();
     network.down = true;
     expect(await app().addAccount()).toEqual({ mnemonic: undefined });
@@ -333,7 +338,7 @@ describe("a new account on the phone", () => {
   }, 60_000);
 
   it("gives a wallet with a key that is of no use here a phrase and an account", async () => {
-    await app().createWallet({ password: PASSWORD, privateKey: KEY });
+    await app().createWallet({ chainId: "strict-test", password: PASSWORD, privateKey: KEY });
     await app().meetNetwork();
     expect(shown()).toEqual({ publicKey: "", missing: ACCOUNT_TEXT.none, list: [["Account 1", undefined]] });
     const { mnemonic } = await app().addAccount();
@@ -343,6 +348,9 @@ describe("a new account on the phone", () => {
     // The key is still there for the networks where it works.
     network.policy = null;
     network.chain = "old-test";
+    await expect(app().meetNetwork()).rejects.toThrow("Nothing was signed");
+    const state = mockDevice.state!;
+    state.networkPresets.find(p => p.id === state.activeNetworkId)!.chainId = network.chain;
     await app().meetNetwork();
     await app().switchAccount(0);
     expect(shown().publicKey).toBe(ADDRESS);
@@ -350,7 +358,7 @@ describe("a new account on the phone", () => {
   }, 60_000);
 
   it("has no private key to show, and is in the backup file", async () => {
-    await app().createWallet({ password: PASSWORD, mnemonic: PHRASE });
+    await app().createWallet({ chainId: "strict-test", password: PASSWORD, mnemonic: PHRASE });
     await app().meetNetwork();
     await app().addAccount();
     expect(privateKeyAccount(mockDevice.state!)).toBeNull();
@@ -367,7 +375,7 @@ describe("a new account on the phone", () => {
   }, 60_000);
 
   it("is found in a wallet of an earlier version, whose session is still open", async () => {
-    await app().createWallet({ password: PASSWORD, mnemonic: PHRASE });
+    await app().createWallet({ chainId: "strict-test", password: PASSWORD, mnemonic: PHRASE });
     const { state, session } = mockDevice, [account] = state!.accounts!;
     const { newAccount: _, ...old } = account!;
     mockDevice.state = { ...state!, publicKey: old.publicKey, encryptedPrivateKey: old.encryptedPrivateKey, accounts: [old], phraseIsNew: undefined };
@@ -384,7 +392,7 @@ describe("a new account on the phone", () => {
   }, 60_000);
 
   it("can't sign messages for sites yet", async () => {
-    await app().createWallet({ password: PASSWORD, mnemonic: PHRASE });
+    await app().createWallet({ chainId: "strict-test", password: PASSWORD, mnemonic: PHRASE });
     await app().meetNetwork();
     const material = (await loadUnlockedWalletMaterial())!;
     await expect(mobileAccountVault(material, new XianClient({ rpcUrl: material.state.rpcUrl })).assertLegacyMessageSigning(NEW(0)))

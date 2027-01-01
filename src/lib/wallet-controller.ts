@@ -33,7 +33,7 @@ import {
   type WalletBackup,
   type WalletBackupPayload
 } from "./wallet-backup";
-import { assertRpcTransportAllowed, requireConfiguredChain, rpcOptionsForState } from "./network-security";
+import { assertRpcTransportAllowed, expectedChainId, requireConfiguredChain, rpcOptionsForState } from "./network-security";
 import { newPasswordProblem } from "./new-password";
 import { OperationQueue } from "./operation-queue";
 import { loadPreferences } from "./preferences";
@@ -324,6 +324,8 @@ export async function signWalletTransaction(client: XianClient, privateKey: stri
     const material = await loadUnlockedWalletMaterial();
     if (!material?.signer || material.privateKey !== privateKey || material.state.publicKey !== tx.payload.sender) throw new Error("wallet locked or selected account changed");
     requireAddress(material.state);
+    requireConfiguredChain(tx.payload.chain_id, rpcOptionsForState(material.state).expectedChainId);
+    if (client.rpcUrl !== material.state.rpcUrl.replace(/\/+$/, "")) throw new Error("The selected network changed.");
     const vault = mobileAccountVault(material, client);
     try {
       return await vault.sign(tx, material.signer);
@@ -676,7 +678,7 @@ export function createWalletController() {
       accountVault: storedVault(state, sessionKey) ?? undefined,
       activeAccountIndex: state.activeAccountIndex ?? 0,
       activeNetworkId: state.activeNetworkId,
-      networkPresets: state.networkPresets.filter((preset) => !preset.builtin),
+      networkPresets: state.networkPresets,
       watchedAssets: state.watchedAssets,
       assetNetworkStates: state.assetNetworkStates
     };
@@ -825,6 +827,7 @@ export function createWalletController() {
         id: "xian-local",
         name: "Local node",
         rpcUrl: DEFAULT_RPC_URL,
+        chainId: "xian-local-1",
         dashboardUrl: DEFAULT_DASHBOARD_URL,
         allowInsecureHttp: false,
         builtin: true
@@ -832,7 +835,7 @@ export function createWalletController() {
 
       const chainId = opts.chainId?.trim() || undefined;
       const useLocalPreset =
-        !chainId &&
+        (!chainId || chainId === localPreset.chainId) &&
         setupRpcUrl === localPreset.rpcUrl &&
         setupDashboardUrl === (localPreset.dashboardUrl ?? "");
 
@@ -843,7 +846,7 @@ export function createWalletController() {
             name: opts.networkName?.trim() || "Custom network",
             rpcUrl: setupRpcUrl,
             dashboardUrl: setupDashboardUrl,
-            chainId,
+            chainId: expectedChainId(chainId),
             allowInsecureHttp: setupAllowInsecureHttp,
           };
 
@@ -1093,7 +1096,10 @@ export function createWalletController() {
         allowInsecureHttp: false,
         builtin: true,
       };
-      const networkPresets: StoredWalletState["networkPresets"] = [localPreset];
+      // An older backup carries no local preset. Do not assign its activity to today's default chain.
+      const savedLocal = decryptedBackup.networkPresets?.find(preset => preset.id === localPreset.id);
+      if (savedLocal) assertRpcTransportAllowed(savedLocal.rpcUrl, savedLocal.allowInsecureHttp);
+      const networkPresets: StoredWalletState["networkPresets"] = [savedLocal ? { ...savedLocal, builtin: true } : localPreset];
       for (const preset of decryptedBackup.networkPresets ?? []) {
         if (!networkPresets.some((existing) => existing.id === preset.id)) {
           assertRpcTransportAllowed(preset.rpcUrl, preset.allowInsecureHttp);

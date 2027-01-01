@@ -20,9 +20,8 @@ const BIOMETRIC_ENABLED_KEY = "xian_biometric_enabled";
 const CONTACTS_KEY = "xian_contacts";
 const DEX_AVAILABILITY_KEY = "xian_dex_availability";
 const REMEMBERED_NAMES_KEY = "xian_remembered_names";
-const SENT_FOR_SITES_KEY = "xian_sent_for_sites";
-// WalletConnect hands over only requests that did not expire yet, so the newest are enough.
-const MAX_SENT_FOR_SITES = 50;
+
+export { loadSentForSite, saveSentForSite, type SitePayment } from "./site-payments";
 
 async function getSecureStoreItem(
   key: string,
@@ -405,41 +404,6 @@ export async function loadRememberedNames(accountKey: string): Promise<string[]>
 export async function rememberName(accountKey: string, name: string): Promise<void> {
   const others = (await loadRememberedNames(accountKey)).filter((other) => other !== name);
   await AsyncStorage.setItem(REMEMBERED_NAMES_KEY, JSON.stringify({ ...(await loadNameBook()), [accountKey]: [...others, name] }));
-}
-
-type SentForSite = [request: string, txHash: string];
-
-async function loadSentForSites(): Promise<SentForSite[]> {
-  // A read failure must never authorize an automatic send or erase older entries.
-  const raw = await AsyncStorage.getItem(SENT_FOR_SITES_KEY);
-  try {
-    const sent: unknown = JSON.parse(raw ?? "[]");
-    return Array.isArray(sent) ? sent.filter(Array.isArray) as SentForSite[] : [];
-  } catch {
-    return [];
-  }
-}
-
-/** The transaction that was signed for a site's request, also if the app was closed before the site had its answer. */
-export async function loadSentForSite(request: string): Promise<string | undefined> {
-  const matches = ([sentFor]: SentForSite) => sentFor === request;
-  return manualWrites.find(matches)?.[1] ?? (await loadSentForSites()).find(matches)?.[1];
-}
-
-const sentForSiteWrites = new OperationQueue();
-
-export type SiteApproval = "manual" | "automatic";
-// Manual sends can proceed during a storage outage. Keep their hashes until a write succeeds.
-let manualWrites: SentForSite[] = [];
-
-export function saveSentForSite(request: string, txHash: string, approval: SiteApproval = "manual"): Promise<void> {
-  return sentForSiteWrites.run(async () => {
-    const pending: SentForSite[] = [[request, txHash], ...manualWrites];
-    if (approval === "manual") manualWrites = pending.slice(0, MAX_SENT_FOR_SITES);
-    const sent = [...pending, ...(await loadSentForSites())].slice(0, MAX_SENT_FOR_SITES);
-    await AsyncStorage.setItem(SENT_FOR_SITES_KEY, JSON.stringify(sent));
-    manualWrites = [];
-  });
 }
 
 // Contacts

@@ -61,7 +61,7 @@ function stateOf(path: string): [value: unknown, type?: string] {
     case "/get/chi_cost.S": return ["500"];
   }
   if (path.startsWith("/get_next_nonce/")) return ["0"];
-  if (path.startsWith("/simulate_tx/")) return [{ status: 0, chi_used: 50 }];
+  if (path.startsWith("/simulate_tx/")) return [{ status: 0, chi_used: 50, chi_rate: "500", tx_fee_mode: "paid_metered", estimated_fee: "0.1", max_tx_chi: 200_000 }];
   return [null];
 }
 
@@ -76,8 +76,8 @@ async function answer(input: string | URL, init?: { body?: string }) {
     return { id, jsonrpc: "2.0", result: { code: 0, log: "", hash: createHash("sha256").update(wire).digest("hex").toUpperCase() } };
   }
   switch (url.pathname) {
-    case "/status": return { result: { node_info: { network: "strict-test" } } };
-    case "/genesis": return { result: { genesis: { chain_id: "strict-test" } } };
+    case "/status": return { result: { node_info: { network: "xian-local-1" } } };
+    case "/genesis": return { result: { genesis: { chain_id: "xian-local-1" } } };
     case "/tx": return { result: { hash: url.searchParams.get("hash")!.slice(2), height: "1", tx_result: { code: 0, log: "" } } };
   }
   const [value, info] = stateOf((url.searchParams.get("path") ?? "").replaceAll('"', ""));
@@ -145,7 +145,7 @@ async function works(address: string, password = PASSWORD) {
 
 /** The file of an account whose keys no phrase brings back: a new one, or `address` after its keys were changed. */
 async function accountFile(address?: string) {
-  const master = createAccountMaster("strict-test", address, address ? 1 : 0, "77".repeat(32), 2, 3);
+  const master = createAccountMaster("xian-local-1", address, address ? 1 : 0, "77".repeat(32), 2, 3);
   network.records[master.sender] = master.record;
   return { address: master.sender, contents: await exportAccountMaster(master, FILE_PASSWORD) };
 }
@@ -396,6 +396,7 @@ describe("the network", () => {
     network.url = OWN_NODE;
     const address = await create();
     await see("Connect to a network");
+    await type("Chain ID", "xian-local-1");
     await type("Node address", "http://node.example");
     await press("Connect");
     await see(/This address starts with http:/);

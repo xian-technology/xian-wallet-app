@@ -11,6 +11,8 @@ import { loadUnlockedWalletMaterial, mobileAccountVault, privateSessionGeneratio
 import {
   chiToSupply as chiForEstimate,
   fixedValueText,
+  feePolicyFromSimulation,
+  type XianFeePolicy,
   lookupAccount,
   type NameOwnerClient,
   type NamedAccount,
@@ -35,8 +37,8 @@ import {
   type WalletAsset,
 } from "./assets";
 import { activityNetworkKey, isHistoryRecord, makeLocalActivityTx, saveLocalActivityTx } from "./local-activity";
-import { assertRpcTransportAllowed, ChainMismatchError, requireConfiguredChain } from "./network-security";
-import { holdNonce, PENDING_SEND_MS, releaseNonce, type PendingSend } from "./pending-sends";
+import { assertRpcTransportAllowed, ChainMismatchError, expectedChainId, requireConfiguredChain } from "./network-security";
+import { cancelUnsentNonce, holdNonce, PENDING_SEND_MS, releaseNonce, type PendingSend } from "./pending-sends";
 import { SimulationFailedError, simulationFailure } from "./simulation";
 import { watchTransfers, type ReceivedAmount } from "./transfer-feed";
 
@@ -130,6 +132,7 @@ export interface ChiEstimate {
   estimated: number;
   /** The estimate plus the SDK's fixed margin, within the transaction cap. */
   supply: number;
+  feePolicy?: XianFeePolicy;
 }
 
 /**
@@ -188,13 +191,15 @@ export class XianRpcClient {
 
   /** The chain the RPC serves, which every signature is bound to; refused when it is not the configured one. */
   async signingChainId(): Promise<string> {
-    return requireConfiguredChain(await this.getChainId(), this.expectedChainId);
+    expectedChainId(this.expectedChainId);
+    return this.askChainId();
   }
 
   /** Asks the node now. The shared client keeps the chain of its first answer, also when the node is gone since. */
   async askChainId(): Promise<string> {
     this.assertTransportAllowed();
-    return requireConfiguredChain(await new XianClient({ rpcUrl: this.rpcUrl }).getChainId(), this.expectedChainId);
+    const served = await new XianClient({ rpcUrl: this.rpcUrl }).getChainId();
+    return this.expectedChainId?.trim() ? requireConfiguredChain(served, this.expectedChainId) : served;
   }
 
   private assertTransportAllowed(): void {
@@ -238,14 +243,9 @@ export class XianRpcClient {
     return this.client.getChainId();
   }
 
-  async getChiRate(): Promise<number | null> {
-    try {
-      this.assertTransportAllowed();
-      const rate = await this.client.getChiRate();
-      return rate != null ? Number(rate) : null;
-    } catch {
-      return null;
-    }
+  async getFeePolicy(): Promise<XianFeePolicy> {
+    this.assertTransportAllowed();
+    return this.client.getFeePolicy();
   }
 
   /** Every token the address holds, as the node's index lists them; none on a node without an index. */
@@ -421,7 +421,8 @@ export class XianRpcClient {
       function: opts.function,
       kwargs: opts.kwargs
     });
-    const estimate = { estimated, supply: chiForEstimate(estimated, undefined, opts) };
+    const feePolicy = feePolicyFromSimulation(simulation) ?? await this.getFeePolicy();
+    const estimate = { estimated, supply: chiForEstimate(estimated, feePolicy.maxTxChi, opts), feePolicy };
     const failure = simulationFailure(simulation);
     if (failure !== undefined) {
       throw new SimulationFailedError(estimate, failure);
@@ -440,12 +441,14 @@ export class XianRpcClient {
   }): Promise<XianUnsignedTransaction> {
     this.assertTransportAllowed();
     requireReviewedPrivateBudget(opts);
+    const chainId = await this.signingChainId();
+    if (opts.chainId !== undefined && opts.chainId !== chainId) throw new ChainMismatchError(chainId, opts.chainId);
     return this.client.buildTx({
       sender: opts.sender,
       contract: opts.contract,
       function: opts.function,
       kwargs: opts.kwargs,
-      chainId: opts.chainId ?? (await this.signingChainId()),
+      chainId,
       chi: opts.chi,
       chiSupplied: opts.chiSupplied
     });
@@ -456,6 +459,7 @@ export class XianRpcClient {
     const material = await loadUnlockedWalletMaterial();
     if (!material || material.state.publicKey !== sender) throw new Error("wallet account changed");
     await mobileAccountVault(material, this.client).assertLegacyMessageSigning(sender);
+    await this.signingChainId();
   }
 
   async signTransaction(
@@ -470,6 +474,9 @@ export class XianRpcClient {
     if (policy) {
       const chi = tx.payload.chi_supplied;
       requirePrivatePaymentChi(typeof chi === "bigint" ? Number(chi) : chi, policy.cap);
+    }
+    if (tx.payload.chain_id !== await this.signingChainId()) {
+      throw new Error("This transaction is for another chain. Nothing was signed.");
     }
     await beforeSign?.();
     const signed = await signWalletTransaction(this.client, privateKey, tx);
@@ -596,7 +603,7 @@ export class XianRpcClient {
         try {
           await onPreparedTransaction?.(prepared);
         } catch (error) {
-          await releaseNonce(pending.txHash);
+          await cancelUnsentNonce(pending.txHash);
           throw error;
         }
         held = pending;

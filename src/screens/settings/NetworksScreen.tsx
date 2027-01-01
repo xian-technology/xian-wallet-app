@@ -10,7 +10,7 @@ import { Group, Row, ToggleRow } from "../../components/Row";
 import { Screen } from "../../components/Screen";
 import { Txt } from "../../components/Txt";
 import { putNetwork, removeNetwork, selectNetwork, type NetworkPreset } from "../../lib/network-presets";
-import { assertRpcTransportAllowed } from "../../lib/network-security";
+import { assertRpcTransportAllowed, expectedChainId } from "../../lib/network-security";
 import { updateWalletState } from "../../lib/storage";
 import { useTask } from "../../lib/use-task";
 import { useWallet } from "../../lib/wallet-context";
@@ -50,7 +50,7 @@ export function NetworksScreen({ navigation }: RootStackScreenProps<"Networks">)
             note={preset.rpcUrl}
             noteMono
             icon="server"
-            attention={preset.allowInsecureHttp ? "HTTP" : undefined}
+            attention={!preset.chainId?.trim() ? "Set chain ID" : preset.allowInsecureHttp ? "HTTP" : undefined}
             disabled={busy}
             selected={preset.id === state.activeNetworkId}
             onPress={() => {
@@ -66,7 +66,7 @@ export function NetworksScreen({ navigation }: RootStackScreenProps<"Networks">)
       {active && (
         <Card title="Current network">
           <NetworkDetail label="RPC URL" value={active.rpcUrl} />
-          <NetworkDetail label="Chain ID" value={active.chainId} />
+          <NetworkDetail label="Chain ID" value={active.chainId || "Edit to confirm before signing"} />
           <NetworkDetail label="Dashboard" value={active.dashboardUrl} />
         </Card>
       )}
@@ -90,6 +90,7 @@ export function NetworkFormScreen({ navigation, route }: RootStackScreenProps<"N
     try {
       if (!network.name || !network.rpcUrl) throw new Error("A network needs a name and an RPC URL.");
       assertRpcTransportAllowed(network.rpcUrl, draft.allowInsecureHttp);
+      expectedChainId(network.chainId);
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Check the network settings.");
       return;

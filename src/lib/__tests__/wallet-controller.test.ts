@@ -111,7 +111,8 @@ import {
 function meetOldNetwork(): void {
   const { id, rpcUrl } = mockStoredState!.networkPresets.find((preset) => preset.id === mockStoredState!.activeNetworkId)!;
   mockStoredState = withShownAddress({
-    ...mockStoredState!, lastChains: { [id]: { rpcUrl, chainId: "old-1" } },
+    ...mockStoredState!, networkPresets: mockStoredState!.networkPresets.map(preset => preset.id === id ? { ...preset, chainId: "old-1" } : preset),
+    lastChains: { [id]: { rpcUrl, chainId: "old-1" } },
     knownChains: { "old-1": { strict: false, old: [], shown: {}, searched: true } }
   });
 }
@@ -532,6 +533,7 @@ describe("wallet-controller", () => {
       privateKey: VALID_PRIVATE_KEY,
       networkName: "LAN node",
       rpcUrl: "http://192.168.1.10:26657",
+      chainId: "office-test",
       allowInsecureHttp: true
     });
 

@@ -262,7 +262,7 @@ describe("AppRequests", () => {
         chainId: "xian-local",
         chi: "50000",
         chiEstimate: { estimated: 312, supply: 314 },
-        chiRate: 20,
+        feePolicy: { txFeeMode: "paid_metered", chiRate: 20n, maxTxChi: 200_000 },
         verification: { status: "verified", origin: "https://app.example" },
         request: { method: "xian_sendCall", params: { intent: {} } },
       }],

@@ -75,6 +75,7 @@ jest.mock(
   "@xian-tech/client",
   () => ({
     createXianMessageSigningPayload: jest.fn(() => "payload"),
+    feeReservation: jest.requireActual<typeof import("@xian-tech/client")>("@xian-tech/client").feeReservation,
     uncheckedAddressText: jest.requireActual<typeof import("@xian-tech/client")>("@xian-tech/client").uncheckedAddressText,
   }));
 jest.mock(
@@ -96,10 +97,10 @@ jest.mock(
   // virtual mock of a resolvable package leaks into later test files).
   { virtual: true }
 );
-const mockSentForSites = new Map<string, string>();
+const mockSentForSites = new Map<string, { txHash: string; status: string }>();
 jest.mock("../storage", () => ({
   loadSentForSite: jest.fn(async (request: string) => mockSentForSites.get(request)),
-  saveSentForSite: jest.fn(async (request: string, txHash: string) => { mockSentForSites.set(request, txHash); }),
+  saveSentForSite: jest.fn(async (request: string, txHash: string, status: string = "prepared") => { mockSentForSites.set(request, { txHash, status }); }),
   loadWalletState: jest.fn(async () => null),
   updateWalletState: jest.fn(async () => null),
   touchTrustedDappPolicy: jest.fn(async () => undefined),
@@ -138,8 +139,8 @@ jest.mock("../rpc-client", () => ({
     async receiptWithin(...args: unknown[]) {
       return mockReceiptWithin(...args);
     }
-    async getChiRate() {
-      return 20;
+    async getFeePolicy() {
+      return { txFeeMode: "paid_metered", chiRate: 20n, maxTxChi: 200_000 };
     }
     async buildTransaction(input: Record<string, unknown>) {
       return {
@@ -606,7 +607,7 @@ describe("WalletConnect request resolution", () => {
 
     it("is still answered with its transaction when that was sent", async () => {
       const id = nextRequestId++;
-      mockStorage.loadSentForSite.mockImplementationOnce(async () => "SENT");
+      mockStorage.loadSentForSite.mockImplementationOnce(async () => ({ status: "submitted", txHash: "SENT" }));
       await deliver(id);
       expect(mockRespondSessionRequest.mock.calls).toEqual([[
         { topic: "topic", response: { id, result: { submitted: true, admission: "unknown", finalized: false, txHash: "SENT" } } }
@@ -729,9 +730,64 @@ describe("WalletConnect request resolution", () => {
     expect(mockBroadcast).toHaveBeenCalledTimes(1);
     expect(queuedRequest(id)).toBeUndefined();
     expect(mockRespondSessionRequest).toHaveBeenLastCalledWith({ topic: "topic", response: {
-      id, result: { submitted: true, admission: "unknown", finalized: false, txHash: "SENT" },
+      id, result: { submitted: false, admission: "unknown", finalized: false, txHash: "SENT", message: expect.stringMatching(/check.*status/i) },
     } });
     mockProvider.findMatchingXianDappPolicy.mockReset().mockReturnValue({ matched: false });
+  });
+
+  it.each(["prepared", "rejected"])("shows a recovered %s outcome instead of approving again", async status => {
+    const id = await queueSendCall();
+    mockSentForSites.set(`topic:${id}`, { txHash: "FIRST", status });
+    await expect(approveWalletConnectRequest(queuedRequest(id)!)).rejects.toThrow(status === "prepared" ? /status.*FIRST/ : /rejected/);
+    expect(mockBroadcast).not.toHaveBeenCalled();
+    expect(mockRespondSessionRequest).toHaveBeenCalledTimes(1);
+    expect(mockRespondSessionRequest).toHaveBeenCalledWith({ topic: "topic", response: {
+      id, result: expect.objectContaining({ submitted: false, txHash: "FIRST", admission: status === "prepared" ? "unknown" : "rejected" }),
+    } });
+  });
+
+  it("describes a lost broadcast outcome as unconfirmed to both the user and the site", async () => {
+    const id = await queueSendCall();
+    mockBroadcast.mockImplementationOnce(async () => { throw new Error("transport lost"); });
+    await expect(approveWalletConnectRequest(queuedRequest(id)!)).rejects.toThrow(/check.*status/i);
+    expect(mockRespondSessionRequest).toHaveBeenCalledTimes(1);
+    expect(mockRespondSessionRequest).toHaveBeenLastCalledWith({ topic: "topic", response: {
+      id, result: expect.objectContaining({ submitted: false, admission: "unknown", txHash: "SENT" }),
+    } });
+    expect(mockSentForSites.get(`topic:${id}`)).toEqual({ txHash: "SENT", status: "prepared" });
+  });
+
+  it("approves an unrelated message without touching payment storage", async () => {
+    const id = nextRequestId++;
+    mockStorage.loadSentForSite.mockClear();
+    mockStorage.saveSentForSite.mockClear();
+    mockHandlers.get("session_request")!({ id, topic: "topic", params: {
+      chainId: `xian:${MOCK_CHAIN_ID}`, request: { method: "xian_signMessage", params: [{ message: "hello" }] },
+    } });
+    await flush();
+    await flush();
+    await approveWalletConnectRequest(queuedRequest(id)!);
+    expect(mockStorage.loadSentForSite).not.toHaveBeenCalled();
+    expect(mockStorage.saveSentForSite).not.toHaveBeenCalled();
+    expect(mockRespondSessionRequest).toHaveBeenCalledWith({ topic: "topic", response: { id, result: "signature" } });
+  });
+
+  it("requires a durable request hash before sending a site-built transaction", async () => {
+    const id = nextRequestId++;
+    mockHandlers.get("session_request")!({ id, topic: "topic", params: {
+      chainId: `xian:${MOCK_CHAIN_ID}`, request: { method: "xian_sendTransaction", params: { tx: { payload: {
+        sender: MOCK_ACCOUNT, chain_id: MOCK_CHAIN_ID, contract: "currency", function: "transfer", kwargs: {}, nonce: 1, chi_supplied: 10,
+      } } } },
+    } });
+    await flush();
+    await flush();
+    mockStorage.saveSentForSite.mockImplementationOnce(async () => { throw new Error("storage full"); });
+    await expect(approveWalletConnectRequest(queuedRequest(id)!)).rejects.toThrow(/storage.*try again/i);
+    expect(mockBroadcast).not.toHaveBeenCalled();
+    expect(mockRespondSessionRequest).not.toHaveBeenCalled();
+    mockBroadcast.mockImplementation(async () => ({ txHash: "SENT", submitted: true, admission: "accepted", finalized: false }));
+    await expect(approveWalletConnectRequest(queuedRequest(id)!)).resolves.toBe("SENT");
+    expect(mockBroadcast).toHaveBeenCalledTimes(1);
   });
 
   it("answers with the hash when a prepared transaction is handed over again", async () => {
@@ -756,7 +812,7 @@ describe("WalletConnect request resolution", () => {
     // Asked again, a yes would be refused for its used nonce, and the site told that a payment made has failed.
     expect(queuedRequest(id)).toBeUndefined();
     expect(mockRespondSessionRequest).toHaveBeenLastCalledWith({ topic: "topic", response: {
-      id, result: { submitted: true, admission: "unknown", finalized: false, txHash: "SENT" },
+      id, result: { submitted: false, admission: "unknown", finalized: false, txHash: "SENT", message: expect.stringMatching(/check.*status/i) },
     } });
   });
 
@@ -786,12 +842,63 @@ describe("WalletConnect request resolution", () => {
     }
   });
 
-  it("sends although the transaction cannot be noted, or another site used the same request id", async () => {
-    mockStorage.saveSentForSite.mockImplementationOnce(async () => { throw new Error("storage is full"); });
-    mockSentForSites.set(`other-site:${nextRequestId}`, "OTHER");
+  it.each(["read", "write"])("blocks manual sends when storage cannot %s and permits retry", async operation => {
+    mockSentForSites.set(`other-site:${nextRequestId}`, { txHash: "OTHER", status: "submitted" });
     mockBroadcast.mockImplementation(async () => ({ txHash: "SENT", submitted: true, admission: "accepted", finalized: false }));
-    await expect(approveWalletConnectRequest(queuedRequest(await queueSendCall())!)).resolves.toBe("SENT");
+    const id = await queueSendCall();
+    const journal = operation === "read" ? mockStorage.loadSentForSite : mockStorage.saveSentForSite;
+    journal.mockImplementationOnce(async () => { throw new Error("storage full"); });
+    await expect(approveWalletConnectRequest(queuedRequest(id)!)).rejects.toThrow(/storage.*try again/i);
+    expect(mockBroadcast).not.toHaveBeenCalled();
+    expect(mockRespondSessionRequest).not.toHaveBeenCalled();
+    expect(queuedRequest(id)).toMatchObject({ storageUnavailable: true });
+    await expect(approveWalletConnectRequest(queuedRequest(id)!)).resolves.toBe("SENT");
+    expect(mockBroadcast).toHaveBeenCalledTimes(1);
+    expect(mockSentForSites.get(`topic:${id}`)).toEqual({ txHash: "SENT", status: "submitted" });
     expect(mockStorage.loadSentForSite).toHaveBeenLastCalledWith(expect.stringMatching(/^topic:/));
+  });
+
+  it("recovers a previous submission on a fresh read without signing a replacement", async () => {
+    mockStorage.loadSentForSite.mockImplementationOnce(async () => { throw new Error("offline"); });
+    const id = await queueSendCall();
+    mockSentForSites.set(`topic:${id}`, { txHash: "FIRST", status: "submitted" });
+    await expect(approveWalletConnectRequest(queuedRequest(id)!)).resolves.toBe("FIRST");
+    expect(mockBroadcast).not.toHaveBeenCalled();
+    expect(mockRespondSessionRequest).toHaveBeenCalledWith({ topic: "topic", response: {
+      id, result: { submitted: true, admission: "unknown", finalized: false, txHash: "FIRST" },
+    } });
+  });
+
+  it.each(["submitted", "rejected"])("remembers a %s response even when the relay loses it", async status => {
+    const id = await queueSendCall();
+    mockBroadcast.mockImplementation(async () => ({
+      txHash: "SENT", submitted: status === "submitted", admission: status === "submitted" ? "accepted" : "rejected", finalized: false,
+    }));
+    mockRespondSessionRequest.mockImplementationOnce(async () => { throw new Error("relay unreachable"); });
+    await approveWalletConnectRequest(queuedRequest(id)!).catch(() => undefined);
+    expect(mockSentForSites.get(`topic:${id}`)).toEqual({ txHash: "SENT", status });
+    deliverIntent(id, "topic", "xian_sendCall", { contract: "currency", function: "transfer", chi: 10 });
+    await flush();
+    expect(mockBroadcast).toHaveBeenCalledTimes(1);
+    expect(mockRespondSessionRequest).toHaveBeenLastCalledWith({ topic: "topic", response: {
+      id, result: expect.objectContaining({ submitted: status === "submitted", txHash: "SENT" }),
+    } });
+  });
+
+  it("keeps the original hash if saving the result fails and the relay loses the reply", async () => {
+    const id = await queueSendCall();
+    mockBroadcast.mockImplementation(async () => {
+      mockStorage.saveSentForSite.mockImplementationOnce(async () => { throw new Error("storage full"); });
+      return { txHash: "SENT", submitted: true, admission: "accepted", finalized: false };
+    });
+    mockRespondSessionRequest.mockImplementationOnce(async () => { throw new Error("relay offline"); });
+    await expect(approveWalletConnectRequest(queuedRequest(id)!)).resolves.toBe("SENT");
+    deliverIntent(id, "topic", "xian_sendCall", { contract: "currency", function: "transfer", chi: 10 });
+    await flush();
+    expect(mockBroadcast).toHaveBeenCalledTimes(1);
+    expect(mockRespondSessionRequest).toHaveBeenLastCalledWith({ topic: "topic", response: {
+      id, result: expect.objectContaining({ submitted: false, admission: "unknown", txHash: "SENT", message: expect.stringMatching(/check.*status/i) }),
+    } });
   });
 
   it("answers once, also when the trust rule cannot be saved", async () => {
@@ -845,9 +952,9 @@ describe("WalletConnect request resolution", () => {
   });
 
   it.each([
-    ["sends for the configured chain", [{ id: "net", chainId: MOCK_CHAIN_ID }], null],
-    ["refuses without a configured chain", [{ id: "net" }], "wallet chain is unavailable"],
-  ])("when the RPC chain cannot be read, %s", async (_case, networkPresets, error) => {
+    ["configured", [{ id: "net", chainId: MOCK_CHAIN_ID }]],
+    ["unconfigured", [{ id: "net" }]],
+  ])("requires a live ID even for a %s preset with a last known chain", async (_case, networkPresets) => {
     const id = await queueSendCall();
     mockSigningChainId.mockImplementationOnce(async () => {
       throw new Error("RPC down");
@@ -864,13 +971,8 @@ describe("WalletConnect request resolution", () => {
 
     const approval = approveWalletConnectRequest(queuedRequest(id)!);
 
-    if (error) {
-      await expect(approval).rejects.toThrow(error);
-      expect(mockBroadcast).not.toHaveBeenCalled();
-    } else {
-      await approval;
-      expect(mockBroadcast).toHaveBeenCalledTimes(1);
-    }
+    await expect(approval).rejects.toThrow("RPC down");
+    expect(mockBroadcast).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -943,19 +1045,19 @@ describe("WalletConnect request resolution", () => {
     expect(mockRespondSessionRequest).toHaveBeenCalledTimes(1);
   });
 
-  it("answers the dapp with the execution error and drops the request", async () => {
+  it("answers the dapp with a preflight error and drops the request", async () => {
     const id = await queueSendCall();
-    mockBroadcast.mockImplementation(async () => {
-      throw new Error("broadcast failed");
+    mockSigningChainId.mockImplementationOnce(async () => {
+      throw new Error("network unavailable");
     });
 
     await expect(approveWalletConnectRequest(queuedRequest(id)!, { trust: "exact" })).rejects.toThrow(
-      "broadcast failed"
+      "network unavailable"
     );
 
     expect(mockRespondSessionRequest).toHaveBeenCalledWith({
       topic: "topic",
-      response: { id, error: "broadcast failed" },
+      response: { id, error: "network unavailable" },
     });
     expect(getWalletConnectState().requests.some((request) => request.id === id)).toBe(false);
   });
@@ -1088,6 +1190,7 @@ describe("WalletConnect request resolution", () => {
     const queued = queuedRequest(id);
     expect((queued?.request.params as { intent: { chi?: number } }).intent.chi).toBe(779);
     expect(queued?.chi).toBe("779");
+    expect(queued?.feePolicy).toMatchObject({ txFeeMode: "paid_metered", chiRate: 20n });
     expect(queued?.trustSuggestion).toBeDefined();
   });
 

@@ -12,7 +12,7 @@ import { Group, Row } from "../../components/Row";
 import { AccountSeal } from "../../components/Seal";
 import { Txt } from "../../components/Txt";
 import { typedDecimal } from "../../lib/typed-decimal";
-import { formatFee } from "../../lib/unused-chi";
+import { ReviewFees } from "../../components/ReviewFees";
 import type { AccountStaking } from "../../lib/use-staking";
 import { useColors } from "../../theme";
 import type { At } from "./steps";
@@ -344,8 +344,8 @@ function StepStatement({ title, amount, note }: { title: string; amount: string;
   );
 }
 
-export function ReviewPage({ overview, balance, step: { action, estimate, chiRate } }: { overview: StakingOverview; balance: string | null; step: At<"review"> }) {
-  const review = stakingReview(overview, action, { chi: estimate.supply, chiRate, balance });
+export function ReviewPage({ overview, balance, step: { action, estimate, feePolicy } }: { overview: StakingOverview; balance: string | null; step: At<"review"> }) {
+  const review = stakingReview(overview, action, { chi: estimate.supply, feePolicy, chiRate: feePolicy.txFeeMode === "paid_metered" ? feePolicy.chiRate : null, balance });
   if (!review) return <Banner tone="warning">This has changed in the meantime. Go back and look again.</Banner>;
   const call = stakingActionCall(action);
   return (
@@ -355,7 +355,7 @@ export function ReviewPage({ overview, balance, step: { action, estimate, chiRat
       <Warnings of={review.warnings} />
       <Card title="Transaction summary">
         {review.rows.map(({ label, value, address }) => <Fact key={label} label={label} value={value} mono={address} tone={address && "warning"} />)}
-        <Fact label="Fee" value={formatFee(estimate.estimated, chiRate)} />
+        <ReviewFees estimate={estimate} policy={feePolicy} />
         <Fact label="Call" value={`${call.contract}.${call.function}`} mono />
       </Card>
       {action.kind === "stake" && <Txt kind="note" tone="muted">Step 2 of 2: this stakes the amount.</Txt>}

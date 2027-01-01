@@ -46,38 +46,46 @@ describe("unusedChiCost", () => {
   });
 });
 
+const paid = (rate: number) => ({ txFeeMode: "paid_metered" as const, chiRate: BigInt(rate), maxTxChi: 200_000 });
+
 describe("unusedChiWarning", () => {
+  it("never warns that unused chi is charged on a free chain", () => {
+    const policy = { txFeeMode: "free_metered", chiRate: 7n, maxTxChi: 200_000 } as const;
+    expect(unusedChiWarning(unusedChiCost({ supplied: 500, estimated: 100 })!, policy)).toBeNull();
+    expect(formatFee(100, policy)).toBe("0 XIAN (100 chi)");
+    expect(formatFee(1, { ...policy, txFeeMode: "paid_metered" })).toBe("0.142857142857142857142857142857 XIAN (1 chi)");
+  });
   it("names the unused chi and the extra cost in chi and XIAN", () => {
-    expect(unusedChiWarning(unusedChiCost({ supplied: 600, estimated: 400 })!, 20)).toBe(
+    expect(unusedChiWarning(unusedChiCost({ supplied: 600, estimated: 400 })!, paid(20))).toBe(
       "This chi limit leaves 200 chi unused. Half of unused chi is charged: about 100 (~5 XIAN) more than the call needs (400 chi)."
     );
   });
 
   it("frames a budget that at least doubles the fee as an overpayment", () => {
-    expect(unusedChiWarning(unusedChiCost({ supplied: 50_000, estimated: 312 })!, 20)).toBe(
+    expect(unusedChiWarning(unusedChiCost({ supplied: 50_000, estimated: 312 })!, paid(20))).toBe(
       `This chi limit is ${(160).toLocaleString("en-US")}x what the call needs (312 chi). ` +
         `Half of unused chi is charged: about ${(24_844).toLocaleString("en-US")} (~${(1_242.2).toLocaleString("en-US")} XIAN) extra.`
     );
   });
 
   it("says nothing within the margin", () => {
-    expect(unusedChiWarning(unusedChiCost({ supplied: 257, estimated: 255 })!, 20)).toBeNull();
+    expect(unusedChiWarning(unusedChiCost({ supplied: 257, estimated: 255 })!, paid(20))).toBeNull();
   });
 });
 
 describe("formatChiWithXian", () => {
   it("adds the XIAN cost when the rate is known", () => {
-    expect(formatChiWithXian(500, 25)).toBe("500 (~20 XIAN)");
+    expect(formatChiWithXian(500, paid(25))).toBe("500 (~20 XIAN)");
     expect(formatChiWithXian(500, null)).toBe("500");
-    expect(formatChiWithXian(null, 25)).toBe("Not provided");
+    expect(formatChiWithXian(null, paid(25))).toBe("Not provided");
     // A limit beyond the safe-integer range stays exact, without a cost.
-    expect(formatChiWithXian(2n ** 60n, 25)).toBe((2n ** 60n).toLocaleString("en-US"));
+    expect(formatChiWithXian(2n ** 60n, paid(25))).toBe((2n ** 60n).toLocaleString("en-US"));
   });
 });
 
 it("says a fee in XIAN, with the chi it stands for", () => {
-  expect(formatFee(312, 20)).toBe("15.6 XIAN (312 chi)");
-  expect(formatFee(312, null)).toBe("312 chi");
-  expect(formatFee(312n, 20)).toBe("312 chi");
-  expect(formatFee(null, 20)).toBe("Not provided");
+  expect(formatFee(312, paid(20))).toBe("15.6 XIAN (312 chi)");
+  expect(formatFee(312, null)).toBe("Fee unavailable (312 chi)");
+  expect(formatFee(312n, paid(20))).toBe("15.6 XIAN (312 chi)");
+  expect(formatFee(null, paid(20))).toBe("Not provided");
 });

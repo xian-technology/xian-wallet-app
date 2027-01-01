@@ -15,7 +15,7 @@ jest.mock("@xian-tech/client", () => ({
 import { useStaking } from "../use-staking";
 
 const overview = (free: (number | null)[] = []) => ({ positions: [], leaving: free.map((date, id) => ({ id, free: date })) });
-const rpc = { accountReader: () => "reader", getChiRate: jest.fn() };
+const rpc = { accountReader: () => "reader", getFeePolicy: jest.fn() };
 const wallet = (publicKey: string) => mockUseWallet.mockReturnValue({ rpc, state: { publicKey, rpcUrl: "http://node", activeNetworkId: "local" } });
 const passes = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
 
@@ -24,7 +24,7 @@ beforeEach(() => {
   jest.useFakeTimers();
   mockAppState = "active";
   wallet("alice");
-  rpc.getChiRate.mockResolvedValue(500);
+  rpc.getFeePolicy.mockResolvedValue({ txFeeMode: "paid_metered", chiRate: 500n, maxTxChi: 200_000 });
   mockOverview.mockImplementation(async () => overview());
   mockReceived.mockImplementation(async () => "3");
 });
@@ -36,7 +36,7 @@ describe("the staking of the account in use", () => {
     mockReceived.mockImplementation(() => new Promise((resolve) => { tell = resolve; }));
     const { result } = await renderHook(() => useStaking());
     await passes(0);
-    expect(result.current).toMatchObject({ overview: overview(), chiRate: 500, received: undefined, error: null });
+    expect(result.current).toMatchObject({ overview: overview(), feePolicy: { txFeeMode: "paid_metered", chiRate: 500n, maxTxChi: 200_000 }, received: undefined, error: null });
     expect(mockOverview).toHaveBeenCalledWith("reader", "alice");
     await act(async () => tell("3"));
     expect(result.current.received).toBe("3");
@@ -88,7 +88,7 @@ describe("the staking of the account in use", () => {
     mockOverview.mockImplementation(() => new Promise(() => undefined));
     wallet("bob");
     await rerender({});
-    expect(result.current).toMatchObject({ overview: undefined, received: undefined, chiRate: null });
+    expect(result.current).toMatchObject({ overview: undefined, received: undefined, feePolicy: null });
   });
 
   it("does not keep another chain's rewards when an edited preset fails to load", async () => {
@@ -102,7 +102,7 @@ describe("the staking of the account in use", () => {
     } });
     await rerender({});
     await passes(0);
-    expect(result.current).toMatchObject({ overview: undefined, received: undefined, chiRate: null, error: "offline" });
+    expect(result.current).toMatchObject({ overview: undefined, received: undefined, feePolicy: null, error: "offline" });
   });
 
   it("drops an answer about the account before", async () => {

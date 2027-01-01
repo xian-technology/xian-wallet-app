@@ -64,7 +64,7 @@ async function startSite(site) {
       metadata: { name: "Test site", url: location.origin, description: "Test site", icons: [] }
     });
     const { uri, approval } = await client.connect({
-      optionalNamespaces: { xian: { methods: ["xian_sendCall"], chains: ["xian:strict-test"], events: [] } }
+      optionalNamespaces: { xian: { methods: ["xian_sendCall"], chains: ["xian:xian-local-1"], events: [] } }
     });
     approval().then(session => window.session = session, error => window.error = error.message);
     return uri;
@@ -82,11 +82,11 @@ test("pairs a real browser site, rejects then signs a transfer, and disconnects"
   await click(page, "Pair");
   await expect(page.getByText("Connect Test site?")).toBeVisible();
   await click(page, "Connect");
-  await expect.poll(() => site.evaluate(() => window.error ?? window.session?.namespaces.xian.accounts)).toEqual(["xian:strict-test:" + sender]);
+  await expect.poll(() => site.evaluate(() => window.error ?? window.session?.namespaces.xian.accounts)).toEqual(["xian:xian-local-1:" + sender]);
   const request = () => site.evaluate(to => {
     const intent = { contract: "currency", function: "transfer", kwargs: { amount: 1, to }, chi: 1000 };
     window.reply = client.request({
-      topic: session.topic, chainId: "xian:strict-test", request: { method: "xian_sendCall", params: { intent } }
+      topic: session.topic, chainId: "xian:xian-local-1", request: { method: "xian_sendCall", params: { intent } }
     }).catch(error => error.code);
   }, recipient);
   await request();

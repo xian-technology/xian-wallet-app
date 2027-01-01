@@ -11,13 +11,13 @@ function query(path, values) {
   if (path.startsWith("/simulate_tx/")) {
     const call = JSON.parse(Buffer.from(path.split("/").at(-1), "hex").toString());
     const result = values[`${call.contract}.${call.function}`] ?? null;
-    return { status: 0, chi_used: 50, result };
+    return { status: 0, chi_used: 50, tx_fee_mode: "paid_metered", chi_rate: "500", max_tx_chi: 200_000, estimated_fee: "0.1", result };
   }
   return values[path] ?? null;
 }
 
 function read(url, values) {
-  const network = "strict-test";
+  const network = "xian-local-1";
   if (url.pathname === "/status") return { node_info: { network } };
   if (url.pathname === "/genesis") return { genesis: { chain_id: network } };
   if (url.pathname === "/tx") return {
@@ -28,7 +28,9 @@ function read(url, values) {
   const bytes = typeof answer === "string" ? answer : JSON.stringify(answer);
   return { response: {
     code: 0,
-    info: answer === "True" ? "bool" : undefined,
+    height: "1",
+    key: Buffer.from(path.replace(/^\/get\//, "")).toString("base64"),
+    info: path === "/get/__fee_policy" ? "dict" : path === "/get/chi_cost.S:value" ? "int" : answer === "True" ? "bool" : undefined,
     value: answer === null ? "AA==" : Buffer.from(bytes).toString("base64")
   } };
 }
@@ -40,6 +42,7 @@ function rpcFixture(extra = {}) {
     ["/get/currency.balances:" + sender]: { __fixed__: "100" },
     ["/get_next_nonce/" + sender]: "0",
     "/get/chi_cost.S:value": "500",
+    "/get/__fee_policy": { tx_fee_mode: "paid_metered", max_tx_chi: 200_000, max_block_chi: 2_000_000 },
     "/contract_methods/con_votes": [{ name: "cast", arguments: [{ name: "choice", type: "str" }] }],
     ...extra
   };

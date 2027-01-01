@@ -42,7 +42,8 @@ beforeEach(() => {
       response: { code: 0, height: "12", info: "dict", key: btoa("__fee_policy"), value: btoa(JSON.stringify(value)) },
     });
     let result: unknown;
-    if (request?.method === "block") {
+    if (new URL(String(url)).pathname === "/status") result = { node_info: { network: pin.chain_id } };
+    else if (request?.method === "block") {
       result = { block_id: { hash: pin.first_block_hash }, block: { header: { height: "1", chain_id: pin.chain_id } } };
     } else if (path === "/matrict/status") {
       result = abci({ enabled: true, suite: "xian-matrict-n50-v1", chain_id: pin.chain_id,

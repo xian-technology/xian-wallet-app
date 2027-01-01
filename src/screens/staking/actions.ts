@@ -25,8 +25,8 @@ export interface StakingFlow extends SendingPage {
 
 const ALLOW_LABELS = { sent: "Permission sent.", finalized: "Permission given.", accepted: "Permission given.", failed: "The permission was not given." };
 
-export function fundsOf({ balance, staking: { chiRate, overview } }: StakingFlow): StakingFunds {
-  return { balance, chiRate, overview };
+export function fundsOf({ balance, staking: { feePolicy, overview } }: StakingFlow): StakingFunds {
+  return { balance, feePolicy, chiRate: feePolicy?.txFeeMode === "paid_metered" ? feePolicy.chiRate : null, overview };
 }
 
 /** Goes on with a typed amount if it is possible, or with everything there is to take out. */
@@ -71,10 +71,10 @@ async function review(flow: StakingFlow, action: StakingAction, from: StakingSte
   const start = at.current;
   const context = flow.review.capture();
   const estimate = await estimated(flow, action);
-  const chiRate = await rpc.getChiRate();
+  const feePolicy = estimate.feePolicy ?? await rpc.getFeePolicy();
   if (at.current !== start) return;
-  requireBalance({ ...fundsOf(flow), chiRate }, action, estimate.supply);
-  if (flow.review.confirm(context)) go({ at: "review", action, from, estimate, chiRate });
+  requireBalance({ ...fundsOf(flow), feePolicy, chiRate: feePolicy.txFeeMode === "paid_metered" ? feePolicy.chiRate : null }, action, estimate.supply);
+  if (flow.review.confirm(context)) go({ at: "review", action, from, estimate, feePolicy });
 }
 
 async function estimated({ wallet: { rpc }, account, staking }: StakingFlow, action: StakingAction): Promise<ChiEstimate> {
@@ -95,7 +95,7 @@ function requireBalance(funds: StakingFunds, action: StakingAction, chi: number)
     requireStakingRoom(funds, action, chi);
     return;
   }
-  const shortfall = nativeSpendShortfall({ balance: funds.balance, amount: "0", chi, chiRate: funds.chiRate });
+  const shortfall = nativeSpendShortfall({ balance: funds.balance, amount: "0", chi, feePolicy: funds.feePolicy });
   if (shortfall) throw new Error(`Your balance does not cover the network fee of ${shortfall.fee} XIAN.`);
 }
 

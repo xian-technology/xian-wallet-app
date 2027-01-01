@@ -11,6 +11,8 @@ import { WalletKit, type WalletKitTypes } from "@reown/walletkit";
 import {
   createXianMessageSigningPayload,
   uncheckedAddressText,
+  feeReservation,
+  type XianFeePolicy,
   type PreparedTransaction,
   type TransactionSubmission
 } from "@xian-tech/client";
@@ -38,11 +40,12 @@ import {
   touchTrustedDappPolicy,
   updateWalletState,
   upsertTrustedDappPolicy,
-  type SiteApproval,
+  type SitePayment,
   type StoredWalletState,
 } from "./storage";
 import { parseWatchedAsset } from "./watched-asset";
 import { loadUnlockedWalletMaterial, reasonNotReady } from "./wallet-controller";
+import { NonceStorageError } from "./pending-sends";
 import { ChainMismatchError, XianRpcClient } from "./rpc-client";
 import { rpcClientForState } from "./network-client";
 import {
@@ -121,14 +124,14 @@ export interface DappSessionRequest {
   caipChainId?: string;
   chainId?: string;
   request: XianProviderRequest;
+  storageUnavailable?: boolean;
   verification: WalletConnectVerification;
   // Chi limit a transaction request will sign: null when unknown, undefined
   // for requests that do not send a transaction.
   chi?: string | null;
-  // The simulation of a send-call whose site chose the chi, and the chi rate,
-  // so the approval can say what the limit's unused chi costs.
+  // Cost and budget belong to the same review as the call.
   chiEstimate?: { estimated: number; supply: number };
-  chiRate?: number | null;
+  feePolicy?: XianFeePolicy | null;
   /** What a call about a payout of the treasury pays: its arguments only have the number. */
   payout?: TreasuryPayoutView | null;
   trustSuggestion?: {
@@ -297,7 +300,7 @@ async function updateWalletConnectOrigin(
   });
 }
 
-async function executionContext(expectedChainId?: string): Promise<{
+async function executionContext(signing: boolean, expectedChainId?: string): Promise<{
   state: StoredWalletState;
   privateKey: string;
   signer: NonNullable<NonNullable<Awaited<ReturnType<typeof loadUnlockedWalletMaterial>>>["signer"]>;
@@ -312,7 +315,7 @@ async function executionContext(expectedChainId?: string): Promise<{
   const missing = uncheckedAddressText(state);
   if (missing || !signer) throw new Error(missing ?? "wallet account is unavailable");
   const rpc = rpcClientForState(state);
-  const chainId = await activeChainIdForState(state, rpc);
+  const chainId = signing ? await rpc.signingChainId() : await activeChainIdForState(state, rpc);
   if (expectedChainId && expectedChainId !== chainId) {
     throw new Error("wallet is connected to a different chain");
   }
@@ -354,12 +357,14 @@ async function announceSettled(rpc: XianRpcClient, { finalized, txHash }: Transa
   for (const listener of settledListeners) listener();
 }
 
+function subscribe<T>(listeners: Set<T>, listener: T): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
 /** Calls back whenever a transaction a site asked for is through, or has had its time. */
 export function onSiteTransactionSettled(listener: () => void): () => void {
-  settledListeners.add(listener);
-  return () => {
-    settledListeners.delete(listener);
-  };
+  return subscribe(settledListeners, listener);
 }
 
 /** What needs a signature, which not every account can give now. */
@@ -368,8 +373,7 @@ const refusalListeners = new Set<(reason: string) => void>();
 const announceRefusal = (reason: string) => refusalListeners.forEach((listener) => listener(reason));
 /** Told when a site heard that the account can't serve it now. */
 export function onSiteRefused(listener: (reason: string) => void): () => void {
-  refusalListeners.add(listener);
-  return () => { refusalListeners.delete(listener); };
+  return subscribe(refusalListeners, listener);
 }
 
 /** Why the account can't do what a site asks for. A locked wallet finds out when it serves the request. */
@@ -408,7 +412,41 @@ function requireLiveRequest(pending: DappSessionRequest): void {
   if (expired(pending)) throw new Error("This request has expired. Start again from the site.");
 }
 
-class ManualReviewRequired extends Error {}
+export const SITE_STORAGE_WARNING = "The wallet cannot verify the payment history for this site. Check device storage and try again. No new transaction was sent.";
+class SiteStorageError extends Error {
+  constructor() { super(SITE_STORAGE_WARNING); }
+}
+
+async function previousPayment(pending: DappSessionRequest): Promise<SitePayment | undefined> {
+  if (!SENDING_METHODS.has(pending.request.method)) return undefined;
+  try {
+    return await loadSentForSite(requestKey(pending));
+  } catch {
+    throw new SiteStorageError();
+  }
+}
+
+const PREPARED_MESSAGE = "This transaction was prepared. Submission is unconfirmed. Check its status by hash before retrying.";
+
+class PaymentOutcomeError extends Error {
+  constructor(readonly payment: SitePayment) {
+    super(payment.status === "rejected" ? "The node rejected this transaction." : `${PREPARED_MESSAGE} ${payment.txHash}`);
+  }
+}
+
+async function replayPayment(client: WalletKitClient, pending: DappSessionRequest, payment: SitePayment) {
+  const { status, txHash } = payment;
+  await respondWithResult(client, pending, {
+    submitted: status === "submitted",
+    admission: status === "rejected" ? "rejected" : "unknown",
+    finalized: false,
+    txHash,
+    ...(status === "prepared" ? {
+      message: PREPARED_MESSAGE,
+    } : {}),
+  });
+  return status === "submitted" ? txHash : undefined;
+}
 
 type ExecutionContext = Awaited<ReturnType<typeof executionContext>>;
 
@@ -436,11 +474,10 @@ async function signSiteMessage(
 
 async function executeXianRequest(
   pending: DappSessionRequest,
-  authorization: RequestAuthorization,
-  approval: SiteApproval
+  authorization: RequestAuthorization
 ): Promise<unknown> {
   const { request } = pending;
-  const context = await executionContext(authorization.chainId);
+  const context = await executionContext(SIGNING_METHODS.has(request.method), authorization.chainId);
   requireLiveRequest(pending);
   const { state, chainId } = context;
   if (authorization.account !== state.publicKey) {
@@ -489,31 +526,49 @@ async function executeXianRequest(
     }
 
     default:
-      return executeTransaction(pending, context, approval);
+      return executeTransaction(pending, context);
   }
 }
 
-/** Once recorded, a redelivery returns the same hash even if the relay lost the reply. */
-async function recordSitePayment(pending: DappSessionRequest, txHash: string, approval: SiteApproval): Promise<void> {
-  requireLiveRequest(pending);
-  await saveSentForSite(requestKey(pending), txHash, approval).catch(() => {
-    if (approval === "automatic") throw new ManualReviewRequired();
-  });
+function paymentJournal(pending: DappSessionRequest) {
+  let hash: string | undefined;
+  return {
+    async prepare({ txHash }: PreparedTransaction) {
+      requireLiveRequest(pending);
+      try {
+        await saveSentForSite(requestKey(pending), txHash, "prepared", pending.expiry);
+      } catch {
+        throw new SiteStorageError();
+      }
+      hash = txHash;
+    },
+    async send(submission: Promise<TransactionSubmission>): Promise<TransactionSubmission> {
+      const result = await submission.catch(error => {
+        if (hash) throw new PaymentOutcomeError({ txHash: hash, status: "prepared" });
+        throw error;
+      });
+      if (!hash) return result;
+      const status = wasSent(result) ? "submitted" : result.admission === "rejected" ? "rejected" : null;
+      // The durable prepared hash still prevents replay if the terminal update fails.
+      if (status) await saveSentForSite(requestKey(pending), hash, status).catch(() => undefined);
+      return result;
+    },
+  };
 }
 
 async function executeTransaction(
   pending: DappSessionRequest,
-  { state, rpc, privateKey, chainId }: ExecutionContext,
-  approval: SiteApproval
+  { state, rpc, privateKey, chainId }: ExecutionContext
 ): Promise<unknown> {
   const { method, params } = pending.request;
   const fields = firstParamObject(params);
+  const journal = paymentJournal(pending);
   const options = {
     mode: fields.mode as BroadcastMode | undefined,
     waitForTx: fields.waitForTx as boolean | undefined,
     timeoutMs: fields.timeoutMs as number | undefined,
     pollIntervalMs: fields.pollIntervalMs as number | undefined,
-    onPreparedTransaction: ({ txHash }: PreparedTransaction) => recordSitePayment(pending, txHash, approval),
+    onPreparedTransaction: journal.prepare,
   };
 
   switch (method) {
@@ -530,7 +585,7 @@ async function executeTransaction(
         chiSupplied: parseXianNumber(intent.chiSupplied),
       };
       if (method === "xian_prepareTransaction") return rpc.buildTransaction({ ...call, sender: state.publicKey });
-      const result = await rpc.sendCall({ ...call, privateKey, ...options });
+      const result = await journal.send(rpc.sendCall({ ...call, privateKey, ...options }));
       await recordSubmittedTransaction(rpc, state, { ...call, sender: state.publicKey }, result);
       return result;
     }
@@ -547,7 +602,7 @@ async function executeTransaction(
       }
       const signedTx = await rpc.signTransaction(privateKey, unsignedTx);
       if (method === "xian_signTransaction") return signedTx;
-      const result = await rpc.sendSignedTransaction(signedTx, options);
+      const result = await journal.send(rpc.sendSignedTransaction(signedTx, options));
       await recordSubmittedTransaction(rpc, state, payload, result);
       return result;
     }
@@ -666,96 +721,57 @@ function hasChi(chi: unknown): boolean {
   return chi != null && chi !== "";
 }
 
-function siteChiSendCall(request: XianProviderRequest): Record<string, unknown> | null {
-  const params = firstParamObject(request.params);
-  const intent = isRecord(params.intent) ? params.intent : null;
-  return request.method === "xian_sendCall" && intent != null && (hasChi(intent.chi) || hasChi(intent.chiSupplied))
-    ? intent
-    : null;
-}
-
-/** The simulation and chi rate for a site-chosen chi; nothing when it cannot be simulated. */
-async function siteChiEstimate(
-  intent: Record<string, unknown>
-): Promise<Pick<DappSessionRequest, "chiEstimate" | "chiRate">> {
-  try {
-    const state = await loadWalletState();
-    if (!state || typeof intent.contract !== "string" || typeof intent.function !== "string") {
-      return {};
-    }
-    const rpc = rpcClientForState(state);
-    const chiEstimate = await rpc.estimateChi({
-      sender: state.publicKey,
-      contract: intent.contract,
-      function: intent.function,
-      kwargs: isRecord(intent.kwargs) ? intent.kwargs : {},
-    });
-    const chiRate = await rpc.getChiRate().catch(() => null);
-    return { chiEstimate, chiRate };
-  } catch {
-    return {};
-  }
-}
-
 const treasuryPayout = (request: XianProviderRequest) =>
   describeTreasuryPayout(parseXianDappAction(request), async (contract, variable, keys) =>
     rpcClientForState((await loadWalletState())!).getState(contract, variable, keys));
 
-function chiLessSendCall(
-  request: XianProviderRequest
-): { params: Record<string, unknown>; intent: Record<string, unknown> } | null {
-  const params = firstParamObject(request.params);
-  const intent = isRecord(params.intent) ? params.intent : null;
-  const needsChi =
-    request.method === "xian_sendCall" &&
-    intent != null &&
-    !hasChi(intent.chi) &&
-    !hasChi(intent.chiSupplied);
-  return needsChi ? { params, intent } : null;
-}
-
-/**
- * The chi to supply for a send-call's simulated cost, or null when it cannot
- * be estimated. A call whose simulation fails is refused (SimulationFailedError):
- * sending it would execute, fail and pay its chi.
- */
-async function estimateIntentChi(intent: Record<string, unknown>): Promise<number | null> {
+async function estimateSendCall(rpc: XianRpcClient, sender: string, intent: Record<string, unknown>, automatic: boolean) {
+  if (typeof intent.contract !== "string" || typeof intent.function !== "string") return null;
   try {
-    const state = await loadWalletState();
-    if (!state || typeof intent.contract !== "string" || typeof intent.function !== "string") {
-      return null;
-    }
-    const { estimated, supply } = await rpcClientForState(state).estimateChi({
-      sender: state.publicKey,
-      contract: intent.contract,
-      function: intent.function,
+    const estimate = await rpc.estimateChi({
+      sender, contract: intent.contract, function: intent.function,
       kwargs: isRecord(intent.kwargs) ? intent.kwargs : {},
     });
-    return Number.isSafeInteger(estimated) && estimated > 0 ? supply : null;
+    return estimate && Number.isSafeInteger(estimate.estimated) && estimate.estimated > 0 ? estimate : null;
   } catch (error) {
-    if (error instanceof SimulationFailedError) {
-      throw error;
-    }
+    if (automatic && error instanceof SimulationFailedError) throw error;
     return null;
   }
 }
 
-// Fill in the chi a send-call will use so the user reviews (and signs) it.
-async function requestWithEstimatedChi(
-  request: XianProviderRequest
-): Promise<XianProviderRequest> {
-  const call = chiLessSendCall(request);
-  const chi = call ? await estimateIntentChi(call.intent) : null;
-  if (!call || chi == null) {
-    return request;
+/** Only fill a missing send-call budget. A site-supplied budget is reviewed without being rewritten. */
+async function reviewSendCall(
+  event: WalletKitTypes.SessionRequest, pending: DappSessionRequest, rpc: XianRpcClient, sender: string
+): Promise<DappSessionRequest> {
+  const { request } = pending;
+  const params = firstParamObject(request.params);
+  const { intent } = params;
+  if (!isRecord(intent)) return pending;
+  const automatic = !hasChi(intent.chi) && !hasChi(intent.chiSupplied);
+  const estimate = await estimateSendCall(rpc, sender, intent, automatic);
+  if (!estimate) return pending;
+  if (automatic) {
+    const first = { ...params, intent: { ...intent, chi: estimate.supply } };
+    pending = requestSummary(event, {
+      ...request, params: Array.isArray(request.params) ? [first, ...request.params.slice(1)] : first,
+    });
   }
-  const nextParams = { ...call.params, intent: { ...call.intent, chi } };
-  return {
-    ...request,
-    params: Array.isArray(request.params)
-      ? [nextParams, ...request.params.slice(1)]
-      : nextParams,
-  };
+  return { ...pending, chiEstimate: estimate, feePolicy: estimate.feePolicy };
+}
+
+/** Keep the simulation's policy with the review. Read it separately when simulation is skipped. */
+async function reviewRequestFees(
+  event: WalletKitTypes.SessionRequest, pending: DappSessionRequest
+): Promise<DappSessionRequest> {
+  const call = pending.request.method === "xian_sendCall";
+  if (pending.chi === undefined && !call) return pending;
+  const state = await loadWalletState().catch(() => null);
+  if (!state) return pending;
+  const rpc = rpcClientForState(state);
+  const reviewed = call ? await reviewSendCall(event, pending, rpc, state.publicKey) : pending;
+  const feePolicy = reviewed.feePolicy ?? await rpc.getFeePolicy().catch(() => null);
+  if (reviewed.chi != null && feePolicy) feeReservation(Number(reviewed.chi), feePolicy);
+  return { ...reviewed, feePolicy };
 }
 
 async function respondWithResult(
@@ -802,6 +818,17 @@ function createPolicyForRequest(
   });
 }
 
+async function answerFailure(client: WalletKitClient, pending: DappSessionRequest, error: unknown): Promise<never> {
+  if (error instanceof SiteStorageError) throw error;
+  if (error instanceof NonceStorageError) throw new SiteStorageError();
+  if (error instanceof PaymentOutcomeError) {
+    await replayPayment(client, pending, error.payment).catch(() => undefined);
+    throw error;
+  }
+  await respondWithError(client, pending, error);
+  throw error;
+}
+
 /**
  * Does what the site asks, answers it and then runs `afterwards`. Resolves to the hash of the transaction
  * this sent, if any. Once one is sent, no later problem counts as a failure: it would be sent again.
@@ -809,12 +836,14 @@ function createPolicyForRequest(
 async function serveRequest(
   client: WalletKitClient,
   pending: DappSessionRequest,
-  approval: SiteApproval,
   afterwards: (authorization: RequestAuthorization) => Promise<void>
 ): Promise<string | undefined> {
   try {
     const authorization = authorizePendingRequest(client, pending);
-    const result = await executeXianRequest(pending, authorization, approval);
+    const previous = await previousPayment(pending);
+    if (previous && previous.status !== "submitted") throw new PaymentOutcomeError(previous);
+    if (previous) return replayPayment(client, pending, previous);
+    const result = await executeXianRequest(pending, authorization);
     const sent = sentTransaction(pending.request, result);
     if (!SENDING_METHODS.has(pending.request.method)) requireLiveRequest(pending);
     await respondWithResult(client, pending, result).catch(error => {
@@ -823,16 +852,13 @@ async function serveRequest(
     await afterwards(authorization).catch(() => undefined); // A failed rule means asking again.
     return sent;
   } catch (error) {
-    if (error instanceof ManualReviewRequired) throw error;
-    await respondWithError(client, pending, error);
-    throw error;
+    return answerFailure(client, pending, error);
   }
 }
 
 async function tryAutoApproveRequest(
   client: WalletKitClient,
-  pending: DappSessionRequest,
-  journalAvailable: boolean
+  pending: DappSessionRequest
 ): Promise<boolean> {
   try {
     authorizePendingRequest(client, pending);
@@ -840,7 +866,7 @@ async function tryAutoApproveRequest(
     await respondWithError(client, pending, error);
     return true;
   }
-  if (!journalAvailable) return false;
+  if (pending.storageUnavailable) return false;
   const material = await loadUnlockedWalletMaterial();
   if (!material) {
     return false;
@@ -867,11 +893,13 @@ async function tryAutoApproveRequest(
 
   const { id } = match.policy;
   try {
-    await serveRequest(client, pending, "automatic", () => touchTrustedDappPolicy(id));
+    await serveRequest(client, pending, () => touchTrustedDappPolicy(id));
     return true;
   } catch (error) {
     // All other failures have already been answered. A journal failure precedes broadcast.
-    return !(error instanceof ManualReviewRequired);
+    if (!(error instanceof SiteStorageError)) return true;
+    pending.storageUnavailable = true;
+    return false;
   }
 }
 
@@ -893,9 +921,9 @@ function watchesNativeCoin({ method, params }: XianProviderRequest): boolean {
 
 async function prepareRequest(client: WalletKitClient, event: WalletKitTypes.SessionRequest): Promise<void> {
   let pending = requestSummary(event);
-  const txHash = await loadSentForSite(requestKey(pending)).catch(() => null);
-  if (txHash) {
-    await respondWithResult(client, pending, { submitted: true, admission: "unknown", finalized: false, txHash });
+  const previous = await previousPayment(pending).catch(() => null);
+  if (previous) {
+    await replayPayment(client, pending, previous);
     return;
   }
   try {
@@ -915,18 +943,15 @@ async function prepareRequest(client: WalletKitClient, event: WalletKitTypes.Ses
     emitChange();
     return;
   }
-  const siteChi = siteChiSendCall(pending.request);
   try {
-    pending = requestSummary(event, await requestWithEstimatedChi(pending.request));
-    if (siteChi) {
-      pending = { ...pending, ...(await siteChiEstimate(siteChi)) };
-    }
+    pending = await reviewRequestFees(event, pending);
   } catch (error) {
     await respondWithError(client, pending, error);
     emitChange();
     return;
   }
-  if (await tryAutoApproveRequest(client, pending, txHash !== null)) {
+  if (previous === null) pending.storageUnavailable = true;
+  if (await tryAutoApproveRequest(client, pending)) {
     emitChange();
     return;
   }
@@ -989,10 +1014,7 @@ function attachListeners(client: WalletKitClient): void {
 }
 
 export function subscribeWalletConnect(listener: () => void): () => void {
-  subscribers.add(listener);
-  return () => {
-    subscribers.delete(listener);
-  };
+  return subscribe(subscribers, listener);
 }
 
 export async function initializeWalletConnect(): Promise<void> {
@@ -1251,11 +1273,21 @@ export async function approveWalletConnectRequest(
     throw new Error("WalletConnect project id is not configured");
   }
   claimPendingRequest(pending);
+  let retry = false;
   try {
-    return await serveRequest(walletKit, pending, "manual", authorization =>
+    return await serveRequest(walletKit, pending, authorization =>
       trustApprovedRequest(pending, options?.trust, authorization));
+  } catch (error) {
+    retry = error instanceof SiteStorageError && !expired(pending);
+    throw error;
   } finally {
-    finishPendingRequest(pending);
+    if (retry) {
+      requestsInFlight.delete(requestKey(pending));
+      requests = requests.map(entry => entry === pending ? { ...pending, storageUnavailable: true } : entry);
+      emitChange();
+    } else {
+      finishPendingRequest(pending);
+    }
   }
 }
 

@@ -1,3 +1,4 @@
+import type { XianFeePolicy } from "@xian-tech/client";
 import { nameCalls, namePrice, type NameCall, type NameOffer, type NameTerm, type NftPicture } from "@xian-tech/client";
 import { fixedUnits } from "@xian-tech/dex";
 import type { ChiEstimate } from "../../lib/rpc-client";
@@ -20,7 +21,7 @@ export type NamesStep =
   | { at: "name"; name: string }
   | { at: "offer"; change: PaidNameChange }
   | { at: "pictures"; name: string }
-  | { at: "review"; change: NameChange; from: NamesStep; estimate: ChiEstimate; chiRate: number | null };
+  | { at: "review"; change: NameChange; from: NamesStep; estimate: ChiEstimate; feePolicy: XianFeePolicy };
 
 interface ChangeText {
   title: string;

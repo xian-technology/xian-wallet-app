@@ -137,10 +137,11 @@ export async function loadLocalActivityTxs(networkKey: string): Promise<TxHistor
   const store = await loadStore();
   const current = store[networkKey] ?? [];
   const oldKey = networkKey.replace(/\|chain:[^|]*$/, "");
-  if (oldKey === networkKey || !store[oldKey]) return current;
-  // Keep the original data separate. Only indexed history can confirm its chain.
-  const older = store[oldKey].map(tx => ({ ...tx, chainUnknown: true }));
-  return [...current, ...older];
+  if (oldKey === networkKey) return current;
+  // Both key formats existed before the wallet required an explicit chain ID.
+  const unidentified = oldKey + "|chain:";
+  const older = [...(store[unidentified] ?? []), ...(store[oldKey] ?? [])];
+  return [...(networkKey === unidentified ? [] : current), ...older.map(tx => ({ ...tx, chainUnknown: true }))];
 }
 
 export function saveLocalActivityTx(

@@ -8,8 +8,9 @@ async function vault<T>(operation: string, key: string, value?: string): Promise
   try {
     return await invoke<T>(operation, value === undefined ? { key } : { key, value });
   } catch {
-    // Surface failures even if the caller normally ignores unavailable metadata.
-    storageFailed();
+    // Site payments require this journal and block on its errors. Keep the
+    // session usable for retry and for transfers that don't use the journal.
+    if (key !== "xian_sent_for_sites" || operation === "vault_remove") storageFailed();
     throw new Error("Cannot access the wallet data on this computer.");
   }
 }

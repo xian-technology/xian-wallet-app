@@ -7,7 +7,7 @@ import { wayOn } from "../components/NeedsReadyAccount";
 import { EMPTY_NETWORK, NetworkFields, networkFromDraft } from "../components/NetworkFields";
 import { Screen, Working } from "../components/Screen";
 import { StepPage } from "../components/StepPage";
-import { assertRpcTransportAllowed } from "../lib/network-security";
+import { assertRpcTransportAllowed, expectedChainId } from "../lib/network-security";
 import { putNetwork, selectNetwork } from "../lib/network-presets";
 import { updateWalletState } from "../lib/storage";
 import { useTask } from "../lib/use-task";
@@ -87,6 +87,7 @@ function Connect({ status, onLater }: { status: NetworkStatus; onLater: () => vo
     setProblem(null);
     const network = { id: own?.id ?? `custom-${Date.now()}`, ...networkFromDraft(draft) };
     assertRpcTransportAllowed(network.rpcUrl, network.allowInsecureHttp);
+    expectedChainId(network.chainId);
     network.name ||= nodeName(network.rpcUrl);
     await updateWalletState((wallet) => selectNetwork(putNetwork(wallet, network), network));
     await refresh();
@@ -95,7 +96,7 @@ function Connect({ status, onLater }: { status: NetworkStatus; onLater: () => vo
   return (
     <StepPage
       title="Connect to a network"
-      lead="Your wallet is ready, but no network answers yet. Enter the address of a node. You get it from the people who run the network."
+      lead="Your wallet is ready, but no network answers yet. Ask the network operator for a node address and the expected chain ID."
       footer={
         <>
           {error && <Banner tone="danger">{error}</Banner>}

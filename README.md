@@ -121,10 +121,13 @@ depends on the device:
 | Android emulator | `http://10.0.2.2:<port>` |
 | Phone | the LAN address of your computer, such as `http://192.168.1.50:<port>` |
 
-The localnet listens on loopback only, so a phone needs a separate tunnel. The
-default preset is `http://127.0.0.1:26657`. Set the expected chain ID even for a
-local RPC proxy, because account security and Receive check it before they use the
-network's account registry.
+The localnet listens on loopback only, so a phone needs a separate tunnel. A
+new wallet starts with `http://127.0.0.1:26657` and chain ID `xian-local-1`.
+For a different network, get its expected chain ID from the operator. Enter it
+in **Settings → Networks**, including for a local RPC proxy. An older preset
+without an ID needs this step before signing. The wallet verifies the ID
+against a fresh reply from the node. Network resets that reuse both the
+URL and chain ID cannot be distinguished by this check.
 
 ## Behavior to Know
 
@@ -133,16 +136,26 @@ review. Transfer, call and swap reviews are bound to their account and network; 
 change needs a fresh review. Transfers and calls use `xian_vm_v2`; enter exact
 amounts as decimal text.
 
+**Fees and Max.** A simulation reports the cost of the chi used. The network
+can reserve more for the supplied budget and charge for some unused chi.
+A paid network's **Max** leaves room for the budget. On a free network, Max
+can use the full balance. The wallet checks the committed fee policy when
+a simulation lacks fee details. An unavailable fee is never treated as zero.
+Private payments still require a paid network and a verified pool.
+
 **Lost replies.** If a transaction loses its reply, the wallet looks for a receipt
 with the hash of what it signed. Without one the transaction stays pending and the
 review cannot send again. Check Activity for the outcome. If you need another
 transaction, choose **Edit** and review it again.
 
-**WalletConnect retries.** If the wallet cannot read or save its record of
-site transactions, it asks you to review the request even when you have an
-automatic rule. A manual approval can still send. The wallet keeps that
-hash in memory until a later save succeeds. If the wallet restarts before
-then, check Activity before approving a repeated request.
+**WalletConnect retries.** A site payment needs a readable payment history
+and a saved transaction hash before it can leave the wallet. If either check
+fails, even manual approval cannot send. Check device storage, then approve
+the waiting request again. Ordinary wallet transfers and other site requests
+do not need this history. If a reply was lost, the wallet returns the saved
+hash on redelivery, even after restart. A prepared hash alone does not prove
+submission. Check Activity or the node for that hash before starting a new
+payment.
 
 **Nonces.** Screens and WalletConnect share the SDK's automatic nonces for each
 network, including the pause after an uncertain send.
@@ -280,7 +293,8 @@ dependencies included.
 a payment: new, recovery phrase, private key, backup file, file of one account, no network.
 The other two wallets have the same file. Extend all three when the setup changes.
 
-For a live check, set `XIAN_LIVE_SDK_RPC` to a disposable V2 node and
+For a live check, set `XIAN_LIVE_SDK_RPC` to a disposable V2 node,
+`XIAN_LIVE_SDK_CHAIN_ID` to its expected chain ID and
 `XIAN_WALLET_TEST_FUNDING_KEY` to a funded development key, then run
 `npm run test:live`. It sends a transfer and reads the recipient's balance after
 finalization. For anything visible, also run the app on a device or emulator.

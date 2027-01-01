@@ -7,6 +7,8 @@ import { StyleSheet } from "react-native";
 import { palettes } from "../../theme/palette";
 import { UnusedChiBanner } from "../UnusedChiBanner";
 
+const feePolicy = { txFeeMode: "paid_metered", chiRate: 20n, maxTxChi: 200_000 } as const;
+
 const tone = (screen: Awaited<ReturnType<typeof render>>) =>
   StyleSheet.flatten(screen.getByTestId("unused-chi-banner").props.style).backgroundColor;
 
@@ -16,7 +18,7 @@ describe("UnusedChiBanner", () => {
   it("warns with the extra cost and switches to the estimate on request", async () => {
     const onUseEstimate = jest.fn();
     const screen = await render(
-      <UnusedChiBanner supplied={600} estimate={{ estimated: 400, supply: 402 }} chiRate={20} onUseEstimate={onUseEstimate} />
+      <UnusedChiBanner supplied={600} estimate={{ estimated: 400, supply: 402 }} feePolicy={feePolicy} onUseEstimate={onUseEstimate} />
     );
 
     expect(screen.getByText(/leaves 200 chi unused/)).toBeTruthy();
@@ -27,7 +29,7 @@ describe("UnusedChiBanner", () => {
   });
 
   it("escalates once the extra at least doubles the fee and offers no switch without a handler", async () => {
-    const screen = await render(<UnusedChiBanner supplied={50_000} estimate={{ estimated: 312, supply: 314 }} chiRate={20} />);
+    const screen = await render(<UnusedChiBanner supplied={50_000} estimate={{ estimated: 312, supply: 314 }} feePolicy={feePolicy} />);
 
     expect(tone(screen)).toBe(palettes.light.dangerSoft);
     expect(screen.queryByText(/Use estimate/)).toBeNull();
@@ -35,13 +37,13 @@ describe("UnusedChiBanner", () => {
 
   it("accepts the margin the estimate itself includes, but not more", async () => {
     const estimate = { estimated: 4_968, supply: 5_088 };
-    expect((await render(<UnusedChiBanner supplied={5_088} estimate={estimate} chiRate={20} />)).toJSON()).toBeNull();
-    const screen = await render(<UnusedChiBanner supplied={5_090} estimate={estimate} chiRate={20} />);
+    expect((await render(<UnusedChiBanner supplied={5_088} estimate={estimate} feePolicy={feePolicy} />)).toJSON()).toBeNull();
+    const screen = await render(<UnusedChiBanner supplied={5_090} estimate={estimate} feePolicy={feePolicy} />);
     expect(screen.getByText(/leaves 122 chi unused/)).toBeTruthy();
   });
 
   it("renders nothing near the estimate or without a simulation", async () => {
-    expect((await render(<UnusedChiBanner supplied={402} estimate={{ estimated: 400, supply: 402 }} chiRate={20} />)).toJSON()).toBeNull();
-    expect((await render(<UnusedChiBanner supplied={50_000} estimate={null} chiRate={20} />)).toJSON()).toBeNull();
+    expect((await render(<UnusedChiBanner supplied={402} estimate={{ estimated: 400, supply: 402 }} feePolicy={feePolicy} />)).toJSON()).toBeNull();
+    expect((await render(<UnusedChiBanner supplied={50_000} estimate={null} feePolicy={feePolicy} />)).toJSON()).toBeNull();
   });
 });

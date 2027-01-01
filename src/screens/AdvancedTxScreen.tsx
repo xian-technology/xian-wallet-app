@@ -1,3 +1,4 @@
+import { feeReservation, type XianFeePolicy } from "@xian-tech/client";
 import React, { useState, useEffect, useRef } from "react";
 import { ActivityIndicator, View } from "react-native";
 import { Banner } from "../components/Banner";
@@ -29,7 +30,9 @@ import { useColors } from "../theme";
 interface ReviewedCall {
   call: { contract: string; function: string; kwargs: Record<string, unknown> };
   chi: number | bigint;
-  manualEstimate: ChiEstimate | null;
+  estimate: ChiEstimate | null;
+  manual: boolean;
+  feePolicy: XianFeePolicy | null;
 }
 
 type Step = { phase: "draft" } | { phase: "review" | "sending"; transaction: ReviewedCall };
@@ -63,20 +66,12 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
   const [func, setFunc] = useState("");
   const [args, setArgs] = useState<Arg[]>([]);
   const [chi, setChi] = useState("");
-  const [chiRate, setChiRate] = useState<number | null>(null);
   const [estimating, setEstimating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [methods, setMethods] = useState<ContractMethod[]>([]);
   const [methodsLoading, setMethodsLoading] = useState(false);
   const [methodsError, setMethodsError] = useState<string | null>(null);
   const methodsGen = useRef(0);
-
-  const loadChiRate = () => {
-    setChiRate(null);
-    void rpc.getChiRate()
-      .then(setChiRate)
-      .catch(() => setChiRate(null));
-  };
 
   // Load methods when contract changes (debounced + generation-guarded so late
   // responses can't overwrite newer input).
@@ -148,13 +143,11 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
       const simulation = rpc.estimateChi({ sender: state.publicKey!, ...call });
       // A manual budget can proceed without the optional unused-chi estimate.
       const estimate = manualBudget == null ? await simulation : await simulation.catch(() => null);
+      const feePolicy = estimate?.feePolicy ?? await rpc.getFeePolicy().catch(() => null);
+      const supplied = manualBudget ?? chiToSupply(estimate);
+      if (feePolicy) feeReservation(supplied, feePolicy);
       if (!review.confirm(context)) return;
-      const transaction = {
-        call,
-        chi: manualBudget ?? chiToSupply(estimate),
-        manualEstimate: manualBudget == null ? null : estimate
-      };
-      loadChiRate();
+      const transaction = { call, chi: supplied, estimate, manual: manualBudget != null, feePolicy };
       lightTap();
       setStep({ phase: "review", transaction });
     } catch (e) { setError(e instanceof Error ? e.message : "Estimation failed"); }
@@ -176,7 +169,6 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
         successTap();
         void refreshBalances();
         setStep({ phase: "draft" });
-        setChiRate(null);
         setContract("");
         setFunc("");
         setArgs([]);
@@ -207,7 +199,7 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
 
   if (step.phase === "review") {
     const { transaction } = step;
-    const { call, chi: supplied, manualEstimate } = transaction;
+    const { call, chi: supplied, estimate, manual, feePolicy } = transaction;
     const argumentsGiven = Object.entries(call.kwargs);
     return (
       <Screen footer={<ReviewActions review={review} send={() => handleSend(transaction)} edit={() => setStep({ phase: "draft" })} />}>
@@ -216,7 +208,8 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
           <Fact label="Contract" value={call.contract} mono />
           <Fact label="Function" value={call.function} mono />
           <Fact label="Network" value={state.activeNetworkName ?? "Unknown"} />
-          <Fact label="Fee limit" value={formatFee(supplied, chiRate)} />
+          {estimate && <Fact label="Estimated fee" value={formatFee(estimate.estimated, feePolicy)} />}
+          <Fact label="Fee limit" value={formatFee(supplied, feePolicy, true)} />
         </Card>
         <Card title="Arguments">
           {argumentsGiven.length === 0 && <Txt kind="note" tone="muted">This call has none.</Txt>}
@@ -224,15 +217,15 @@ export function AdvancedTxScreen({ navigation }: RootStackScreenProps<"AdvancedT
             <Fact key={name} label={name} value={formatArgument(value)} mono />
           ))}
         </Card>
-        {typeof supplied === "number" && manualEstimate ? (
+        {typeof supplied === "number" && manual && estimate ? (
           <UnusedChiBanner
             supplied={supplied}
-            estimate={manualEstimate}
-            chiRate={chiRate}
+            estimate={estimate}
+            feePolicy={feePolicy}
             onUseEstimate={() => {
               lightTap();
               setChi("");
-              setStep({ phase: "review", transaction: { call, chi: manualEstimate.supply, manualEstimate: null } });
+              setStep({ phase: "review", transaction: { ...transaction, chi: estimate.supply, manual: false } });
             }}
           />
         ) : null}

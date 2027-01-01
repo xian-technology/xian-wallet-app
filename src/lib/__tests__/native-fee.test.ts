@@ -2,22 +2,30 @@ import { describe, expect, it } from "@jest/globals";
 
 import { estimateSpend, nativeSpendShortfall, nativeShortfallMessage } from "../native-fee";
 
+const paid = (rate: number) => ({ txFeeMode: "paid_metered" as const, chiRate: BigInt(rate), maxTxChi: 200_000 });
+
 // Execution first reserves the fee (chi / rate XIAN) from the balance; the
 // call then spends from what is left.
 describe("nativeSpendShortfall", () => {
+  it("reserves the supplied budget including margin without adding chi beyond the network limit", () => {
+    const input = { balance: "4", amount: "4", chi: 11,
+      feePolicy: { txFeeMode: "paid_metered" as const, chiRate: 10n, maxTxChi: 11 } };
+    expect(nativeSpendShortfall(input)).toEqual({ fee: "1.1", max: "2.9" });
+    expect(nativeSpendShortfall({ ...input, feePolicy: { ...input.feePolicy, txFeeMode: "free_metered" } })).toBeNull();
+  });
   it("accepts a spend that leaves exactly the fee", () => {
     // 254 chi at 20 chi per XIAN = 12.7 XIAN.
-    expect(nativeSpendShortfall({ balance: "100", amount: "87.3", chi: 254, chiRate: 20 })).toBeNull();
+    expect(nativeSpendShortfall({ balance: "100", amount: "87.3", chi: 254, feePolicy: paid(20) })).toBeNull();
   });
 
   it("refuses a spend one unit above the fee-free rest, with the fee and the most it can spend", () => {
     expect(
-      nativeSpendShortfall({ balance: "100", amount: "87.300000000000000000000000000001", chi: 254, chiRate: 20 })
+      nativeSpendShortfall({ balance: "100", amount: "87.300000000000000000000000000001", chi: 254, feePolicy: paid(20) })
     ).toEqual({ fee: "12.7", max: "87.25" });
   });
 
   it("refuses the whole balance (MAX), suggesting it minus the fee and one chi of headroom", () => {
-    expect(nativeSpendShortfall({ balance: "100", amount: "100", chi: 255, chiRate: 20 })).toEqual({
+    expect(nativeSpendShortfall({ balance: "100", amount: "100", chi: 255, feePolicy: paid(20) })).toEqual({
       fee: "12.75",
       max: "87.2"
     });
@@ -25,33 +33,31 @@ describe("nativeSpendShortfall", () => {
 
   it("compares a fee that does not terminate exactly", () => {
     // 254 / 7 = 36.285714...; the fit is decided without rounding.
-    expect(nativeSpendShortfall({ balance: "100", amount: "63.714285714285714285714285714285", chi: 254, chiRate: 7 })).toBeNull();
+    expect(nativeSpendShortfall({ balance: "100", amount: "63.714285714285714285714285714285", chi: 254, feePolicy: paid(7) })).toBeNull();
     expect(
-      nativeSpendShortfall({ balance: "100", amount: "63.714285714285714285714285714286", chi: 254, chiRate: 7 })
+      nativeSpendShortfall({ balance: "100", amount: "63.714285714285714285714285714286", chi: 254, feePolicy: paid(7) })
     ).toEqual({ fee: "36.285714285714285714285714285715", max: "63.57142857" });
   });
 
   it("judges a call that uses no chi by its amount alone", () => {
-    expect(nativeSpendShortfall({ balance: "1", amount: "1", chi: 0, chiRate: 20 })).toBeNull();
-    expect(nativeSpendShortfall({ balance: "1", amount: "2", chi: 0, chiRate: 20 })).toEqual({ fee: "0", max: "0.95" });
+    expect(nativeSpendShortfall({ balance: "1", amount: "1", chi: 0, feePolicy: paid(20) })).toBeNull();
+    expect(nativeSpendShortfall({ balance: "1", amount: "2", chi: 0, feePolicy: paid(20) })).toEqual({ fee: "0", max: "0.95" });
   });
 
   it("suggests nothing to spend when the balance does not cover the fee", () => {
-    expect(nativeSpendShortfall({ balance: "10", amount: "1", chi: 254, chiRate: 20 })).toEqual({
+    expect(nativeSpendShortfall({ balance: "10", amount: "1", chi: 254, feePolicy: paid(20) })).toEqual({
       fee: "12.7",
       max: "0"
     });
   });
 
   it.each([
-    ["an unknown balance", { balance: null, amount: "1", chi: 254, chiRate: 20 }],
-    ["an unreadable balance", { balance: "n/a", amount: "1", chi: 254, chiRate: 20 }],
-    ["an unknown chi rate", { balance: "1", amount: "1", chi: 254, chiRate: null }],
-    ["a non-integer chi rate", { balance: "1", amount: "1", chi: 254, chiRate: 2.5 }],
-    ["a zero chi rate", { balance: "1", amount: "1", chi: 254, chiRate: 0 }],
-    ["an unreadable amount", { balance: "1", amount: "1,5", chi: 254, chiRate: 20 }],
-    ["a negative chi", { balance: "1", amount: "2", chi: -1, chiRate: 20 }],
-    ["a fractional chi", { balance: "1", amount: "2", chi: 1.5, chiRate: 20 }]
+    ["an unknown balance", { balance: null, amount: "1", chi: 254, feePolicy: paid(20) }],
+    ["an unreadable balance", { balance: "n/a", amount: "1", chi: 254, feePolicy: paid(20) }],
+    ["an unknown chi rate", { balance: "1", amount: "1", chi: 254, feePolicy: null }],
+    ["an unreadable amount", { balance: "1", amount: "1,5", chi: 254, feePolicy: paid(20) }],
+    ["a negative chi", { balance: "1", amount: "2", chi: -1, feePolicy: paid(20) }],
+    ["a fractional chi", { balance: "1", amount: "2", chi: 1.5, feePolicy: paid(20) }]
   ])("does not judge with %s", (_case, input) => {
     expect(nativeSpendShortfall(input)).toBeNull();
   });
@@ -80,11 +86,11 @@ describe("estimateSpend", () => {
       return { supply: chi + 2 };
     });
   const ask = (estimate: (amount: string) => Promise<{ supply: number }>, amount: string, balance: string | null = "500") =>
-    estimateSpend({ balance, amount, estimate, chiRate: Promise.resolve(RATE) });
+    estimateSpend({ balance, amount, estimate, policy: async () => paid(RATE) });
 
   it("passes on the estimate of a call that fits", async () => {
     const estimate = node(500);
-    await expect(ask(estimate, "499")).resolves.toEqual({ estimate: { supply: 320 }, chiRate: RATE, shortfall: null });
+    await expect(ask(estimate, "499")).resolves.toEqual({ estimate: { supply: 320 }, feePolicy: paid(RATE), shortfall: null });
     expect(estimate).toHaveBeenCalledTimes(1);
   });
 

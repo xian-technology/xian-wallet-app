@@ -1,3 +1,4 @@
+import type { XianFeePolicy } from "@xian-tech/client";
 import { STAKING_TEXT, type StakeAmountAction, type StakingAction } from "@xian-tech/client";
 import type { ChiEstimate } from "../../lib/rpc-client";
 
@@ -9,7 +10,7 @@ export type StakingStep =
   | { at: "amount"; kind: StakeAmountAction["kind"]; account: string; from: StakingStep }
   /** The first of the two transactions of staking. */
   | { at: "allow"; action: StakeAmountAction; from: StakingStep }
-  | { at: "review"; action: StakingAction; from: StakingStep; estimate: ChiEstimate; chiRate: number | null };
+  | { at: "review"; action: StakingAction; from: StakingStep; estimate: ChiEstimate; feePolicy: XianFeePolicy };
 
 export type At<Place extends StakingStep["at"]> = Extract<StakingStep, { at: Place }>;
 

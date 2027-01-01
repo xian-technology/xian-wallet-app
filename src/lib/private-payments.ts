@@ -83,8 +83,9 @@ export function createPrivatePayments(
     },
     discover: (rpcUrl) => discoverMatRiCTPool({ rpcUrl }),
     chiRate: async () => {
-      const rate = await rpcClientForState((await unlocked()).state).getChiRate();
-      return rate == null ? null : Number(rate);
+      const policy = await rpcClientForState((await unlocked()).state).getFeePolicy();
+      if (policy.txFeeMode !== "paid_metered") throw Error("Private payments require a paid network.");
+      return policy.chiRate;
     },
     funds: async (sender) => {
       const client = rpcClientForState((await unlocked()).state);

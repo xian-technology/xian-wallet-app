@@ -39,7 +39,7 @@ describe("mobile automatic nonce ownership", () => {
       broadcasts++;
       throw new Error("response dropped after submission");
     }) as unknown as typeof fetch;
-    const client = new XianRpcClient("http://127.0.0.1:26657");
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "lost-reply" });
     const outcome = await client.sendTransaction({
       privateKey: "11".repeat(32), contract: "currency", function: "transfer",
       kwargs: { to: "ab".repeat(32), amount: 1 }, chi: 500
@@ -58,7 +58,7 @@ describe("mobile automatic nonce ownership", () => {
       if (url.pathname === "/abci_query") return json({ response: { code: 0, value: btoa("7") } });
       throw new Error("offline");
     }) as unknown as typeof fetch;
-    const client = new XianRpcClient("http://127.0.0.1:26657");
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "lost-send" });
     client.receiptWithin = async () => null;
     const send = () => client.sendTransaction({
       privateKey: "11".repeat(32), contract: "currency", function: "transfer",
@@ -97,8 +97,8 @@ describe("mobile automatic nonce ownership", () => {
       expect(url.pathname).toBe("/tx");
       return json({ result: { hash: url.searchParams.get("hash")?.slice(2), height: "1", tx_result: { code: 0 } } });
     }) as unknown as typeof fetch;
-    const network = { rpcUrl: "http://127.0.0.1:27657", networkPresets: [] };
-    const first = shared ? rpcClientForState(network) : new XianRpcClient("http://127.0.0.1:26657");
+    const network = { rpcUrl: "http://127.0.0.1:27657", activeNetworkId: "local", networkPresets: [{ id: "local", chainId: "nonce-test" }] };
+    const first = shared ? rpcClientForState(network) : new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: "nonce-test" });
     const second = shared ? rpcClientForState({ ...network }) : first;
     const send = (client: XianRpcClient) => client.sendTransaction({
       privateKey: "11".repeat(32), contract: "currency", function: "transfer",
@@ -119,4 +119,16 @@ describe("mobile automatic nonce ownership", () => {
     await expect(selected.getChainId()).resolves.toBe("29657");
     await expect(first.getChainId()).resolves.toBe("28657");
   });
+});
+
+it("never relies on the SDK's cached chain when a node changes behind a preset", async () => {
+  const prior = global.fetch;
+  let network = "xian-local";
+  try {
+    global.fetch = jest.fn(async () => new Response(JSON.stringify({ result: { node_info: { network } } }))) as typeof fetch;
+    const client = new XianRpcClient("http://127.0.0.1:26657", { expectedChainId: network });
+    await expect(client.signingChainId()).resolves.toBe(network);
+    network = "changed";
+    await expect(client.signingChainId()).rejects.toThrow("changed");
+  } finally { global.fetch = prior; }
 });

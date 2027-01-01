@@ -100,7 +100,7 @@ test("reject insecure remote RPC and save, switch and remove a local node", asyn
   await click(page, "Networks");
   const panel = page.getByText("Current network", { exact: true }).locator("..");
   await expect(panel.getByText("Chain ID", { exact: true })).toBeVisible();
-  const values = panel.getByText(/^http:|^Not set$/);
+  const values = panel.getByText(/^http:|^xian-local-1$/);
   await expect(values).toHaveCount(3);
   const left = await values.evaluateAll(items => items.map(item => {
     const text = document.createRange();
@@ -114,6 +114,8 @@ test("reject insecure remote RPC and save, switch and remove a local node", asyn
   await click(page, "Save");
   await expect(page.getByText(/connection is not encrypted/)).toBeVisible();
   await input(page, "RPC URL").fill("http://127.0.0.1:37301");
+  await click(page, "Save");
+  await expect(page.getByText(/enter the expected chain ID/)).toBeVisible();
   await input(page, "Chain ID").fill("example-local");
   await click(page, "Save");
   await expect(page.getByText("example-local", { exact: true })).toBeVisible();

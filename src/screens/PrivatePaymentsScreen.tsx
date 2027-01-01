@@ -10,6 +10,8 @@ import { pickPrivateFile, saveFile, sharePrivateFile } from "../lib/private-file
 import * as Clipboard from "expo-clipboard";
 import {
   describePrivatePayment,
+  privatePaymentMessage,
+  PrivatePaymentRefused,
   formatPrivateXianAmount,
   parsePrivateXianAmount,
   privateXianInvoiceFingerprint,
@@ -39,7 +41,7 @@ import { PrivateEngine } from "../private/PrivateEngine";
 import type { PrivateEngineBridge } from "../private/bridge";
 import { formatNumber } from "../lib/format";
 import { typedDecimal } from "../lib/typed-decimal";
-import { formatFee } from "../lib/unused-chi";
+import { formatPrivateFee } from "../lib/unused-chi";
 import { useWallet } from "../lib/wallet-context";
 import { activityNetworkKey, finalizeLocalActivityTx } from "../lib/local-activity";
 import type { RootStackScreenProps, PrivateSection } from "../navigation/types";
@@ -51,7 +53,7 @@ function receiptNotice(
 ): { text: string; tone: Tone } {
   if (receipt.failed) return { text: "The transaction failed. No XIAN moved, but the network kept its fee.", tone: "danger" };
   if (receipt.finalized) return { text: payment ? describePrivatePayment(payment).done : "The transaction is confirmed.", tone: "ok" };
-  return { text: "Sent, but not confirmed yet. Do not send it again: check it below.", tone: "warning" };
+  return { text: privatePaymentMessage("unknown"), tone: "warning" };
 }
 
 /** An empty limit means the usual one. Only a public allowance may be estimated by the node. */
@@ -85,7 +87,7 @@ function PaymentReview({ review }: { review: PrivatePaymentReview }) {
           ? <Fact label="Who may take it" value="The private pool" />
           : <Fact label="To" value={destination} mono={review.recipient !== ""} />}
         {isInvoice && <Fingerprint invoice={review.recipient} />}
-        <Fact label="Highest fee" value={formatFee(review.chi, review.chiRate)} />
+        <Fact label="Highest fee" value={formatPrivateFee(review.chi, review.chiRate)} />
         <Fact label="Account that pays the fee" value={review.sender} mono />
         <Txt kind="note" tone="muted">
           You usually pay a little less than the highest fee. The network also charges half of the chi you do not use.
@@ -353,6 +355,12 @@ export function PrivatePaymentsScreen({
         setMessage(
           "Private wallet ready. Save its backup under Manage.",
         );
+    } catch (error) {
+      // Only the SDK's curated refusal is a confirmed rejection. A lost
+      // reply may leave a pending transaction in the encrypted profile.
+      if (input.action !== "approve" && input.action !== "resume") throw error;
+      if (error instanceof PrivatePaymentRefused) throw error;
+      throw new Error(privatePaymentMessage("unknown"));
     } finally {
       if (input.action === "approve" || input.action === "resume") {
         try {

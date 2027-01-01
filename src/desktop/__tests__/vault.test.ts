@@ -64,14 +64,30 @@ it("does not offer or emulate biometric authentication on desktop", async () => 
   expect(command).not.toHaveBeenCalled();
 });
 
-it("revokes the live session and any pending unlock on a native storage error", async () => {
+it.each(["getItem", "setItem"] as const)("keeps a failed site payment %s local to the journal", async method => {
+  await jest.isolateModulesAsync(async () => {
+    const unlockedSession = require("../secure-store") as typeof session;
+    const records = (require("../storage") as typeof import("../storage")).default;
+    const bridge = require("@tauri-apps/api/core") as typeof import("@tauri-apps/api/core");
+    await unlockedSession.setItemAsync(unlocked, "live");
+    jest.mocked(bridge.invoke).mockRejectedValueOnce("site journal unavailable");
+    await expect(records[method]("xian_sent_for_sites", "[]")).rejects.toThrow("Cannot access");
+    expect(await unlockedSession.getItemAsync(unlocked)).toBe("live");
+    jest.mocked(bridge.invoke).mockResolvedValueOnce("wallet").mockResolvedValueOnce("[]");
+    await expect(records.getItem("xian_wallet_state")).resolves.toBe("wallet");
+    await expect(records.getItem("xian_sent_for_sites")).resolves.toBe("[]");
+  });
+});
+
+it.each(["wallet", "journal removal"])("revokes the live session and any pending unlock on a native storage error (%s)", async target => {
   await jest.isolateModulesAsync(async () => {
     const locked = require("../secure-store") as typeof session;
     const records = (require("../storage") as typeof import("../storage")).default;
     const bridge = require("@tauri-apps/api/core") as typeof import("@tauri-apps/api/core");
     jest.mocked(bridge.invoke).mockRejectedValueOnce("invalid wallet data");
     await locked.setItemAsync(unlocked, "live");
-    await expect(records.getItem("xian_wallet_state")).rejects.toThrow("Cannot access");
+    const action = target === "wallet" ? records.getItem("xian_wallet_state") : records.removeItem("xian_sent_for_sites");
+    await expect(action).rejects.toThrow("Cannot access");
     expect(await locked.getItemAsync(unlocked)).toBeNull();
     await locked.deleteItemAsync(unlocked);
     await expect(locked.setItemAsync(unlocked, "late")).rejects.toThrow();

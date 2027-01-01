@@ -108,7 +108,7 @@ describe("mobile hybrid custody with real SDK cryptography", () => {
     jest.spyOn(XianClient.prototype, "getState").mockResolvedValue(null);
     const chain = jest.spyOn(XianClient.prototype, "getChainId").mockResolvedValue("local-test");
     const controller = createWalletController();
-    await controller.createWallet({ password: "wallet-password", privateKey: VALID_PRIVATE_KEY });
+    await controller.createWallet({ password: "wallet-password", chainId: "local-test", privateKey: VALID_PRIVATE_KEY });
     await controller.meetNetwork();
     const { publicKey } = mockStoredState!;
     let nodeIsBack = (_chainId: string) => {};
@@ -130,7 +130,7 @@ describe("mobile hybrid custody with real SDK cryptography", () => {
     jest.spyOn(XianClient.prototype, "getState").mockImplementation(async (_, variable) =>
       variable === "policy" ? { version: 1, enrollment_open: true, transition_chi: 1000 } : record);
     const controller = createWalletController();
-    await controller.createWallet({ password: "wallet-password", privateKey: VALID_PRIVATE_KEY });
+    await controller.createWallet({ password: "wallet-password", chainId: "local-test", privateKey: VALID_PRIVATE_KEY });
     await controller.meetNetwork();
     const password = "encrypted-master-test", senders: string[] = [];
     for (let i = 0; i < 17; i++) {
@@ -165,7 +165,7 @@ describe("mobile hybrid custody with real SDK cryptography", () => {
     });
     const oldFile = await exportAccountMaster(first, password);
     const wallet = createWalletController();
-    await wallet.createWallet({ password: "wallet-password", privateKey: "44".repeat(32) });
+    await wallet.createWallet({ password: "wallet-password", chainId: "local-test", privateKey: "44".repeat(32) });
     await wallet.meetNetwork();
     await wallet.enableBiometricUnlock();
     await expect(wallet.openAccountFile(JSON.stringify(first), password)).rejects.toThrow();
@@ -239,7 +239,7 @@ describe("mobile hybrid custody with real SDK cryptography", () => {
       if (contract === "_accounts") return keys?.[0] === sender ? master.record : null;
       return variable === "balances" ? { __fixed__: "100" } : variable === "S" ? 500 : null;
     });
-    await wallet.createWallet({ password: "wallet-password", privateKey: VALID_PRIVATE_KEY });
+    await wallet.createWallet({ password: "wallet-password", chainId: "local-test", privateKey: VALID_PRIVATE_KEY });
     await wallet.meetNetwork();
     await wallet.openAccountFile(await exportAccountMaster(master, "password of the file"), "password of the file");
     asked = 0;
@@ -280,7 +280,7 @@ it("restores the keys of an account of a strict network, and finds them again af
     variable === "policy" ? { version: 2, transition_chi: 1000 } : keys?.[0] === sender ? master.record : null);
   try {
     const controller = createWalletController();
-    await controller.createWallet({ password: "wallet-password", privateKey: VALID_PRIVATE_KEY });
+    await controller.createWallet({ password: "wallet-password", chainId: "native-test", privateKey: VALID_PRIVATE_KEY });
     await controller.meetNetwork();
     await expect(controller.receiveAddress()).rejects.toThrow(/can't be used here/);
     const otherAccountKey = mockStoredState!.encryptedPrivateKey;

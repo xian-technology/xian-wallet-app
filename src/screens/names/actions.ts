@@ -61,12 +61,13 @@ export function openReview(flow: NamesFlow, change: NameChange, offer = flow.nam
   return flow.run(async () => {
     const from = at.current;
     const context = review.capture();
-    const [estimate, chiRate] = await Promise.all([rpc.estimateChi({ sender: account, ...callOf(change) }), rpc.getChiRate()]);
+    const estimate = await rpc.estimateChi({ sender: account, ...callOf(change) });
+    const feePolicy = estimate.feePolicy ?? await rpc.getFeePolicy();
     if (at.current !== from) return;
     const amount = isPaid(change) && offer ? namePrice(offer, change.term) : "0";
-    const shortfall = nativeSpendShortfall({ balance, amount, chi: estimate.supply, chiRate });
+    const shortfall = nativeSpendShortfall({ balance, amount, chi: estimate.supply, feePolicy });
     if (shortfall) throw new Error(`Your balance does not cover this and the network fee of ${shortfall.fee} XIAN.`);
-    if (review.confirm(context)) go({ at: "review", change, from, estimate, chiRate });
+    if (review.confirm(context)) go({ at: "review", change, from, estimate, feePolicy });
   });
 }
 

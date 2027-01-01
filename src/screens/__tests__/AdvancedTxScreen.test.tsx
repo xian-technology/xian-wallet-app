@@ -23,7 +23,7 @@ import { AdvancedTxScreen } from "../AdvancedTxScreen";
 
 describe("AdvancedTxScreen", () => {
   const mockGetContractMethods = jest.fn() as jest.Mock;
-  const mockGetChiRate = jest.fn() as jest.Mock;
+  const mockGetFeePolicy = jest.fn() as jest.Mock;
   const mockEstimateChi = jest.fn() as jest.Mock;
   const mockSendTransaction = jest.fn() as jest.Mock;
   const mockRefreshBalances = jest.fn(async () => undefined) as jest.Mock;
@@ -41,7 +41,7 @@ describe("AdvancedTxScreen", () => {
       },
       rpc: {
         getContractMethods: mockGetContractMethods,
-        getChiRate: mockGetChiRate,
+        getFeePolicy: mockGetFeePolicy,
         estimateChi: mockEstimateChi,
         sendTransaction: mockSendTransaction
       },
@@ -55,7 +55,7 @@ describe("AdvancedTxScreen", () => {
       sessionKey: "session-key",
       expiresAt: Date.now() + 60_000
     }));
-    mockGetChiRate.mockImplementation(async () => 20);
+    mockGetFeePolicy.mockImplementation(async () => ({ txFeeMode: "paid_metered", chiRate: 20n, maxTxChi: 200_000 }));
   });
 
   afterEach(() => {
@@ -204,7 +204,7 @@ describe("AdvancedTxScreen", () => {
     );
   });
 
-  it("loads contract methods and preserves typed kwargs with manual bigint chi", async () => {
+  it("loads contract methods and preserves typed kwargs and checks manual bigint chi against the network limit", async () => {
     mockGetContractMethods.mockImplementation(async () => [
       {
         name: "mint",
@@ -248,8 +248,10 @@ describe("AdvancedTxScreen", () => {
     await fireEvent.changeText(screen.getByPlaceholderText("Auto-estimate"), "9007199254740995");
     await fireEvent.press(screen.getByText("Review transaction"));
 
-    // The manual limit is simulated only to tell what its unused chi costs.
-    await waitFor(() => expect(mockEstimateChi).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(/network limit/i)).toBeTruthy();
+    expect(mockSendTransaction).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByPlaceholderText("Auto-estimate"), "12000");
+    await fireEvent.press(screen.getByText("Review transaction"));
     await waitFor(() => expect(screen.getByText("Send transaction")).toBeTruthy());
 
     await fireEvent.press(screen.getByText("Send transaction"));
@@ -265,7 +267,7 @@ describe("AdvancedTxScreen", () => {
           config: { mode: "fast" },
           flag: true
         },
-        chi: 9007199254740995n
+        chi: 12000
       })
     );
     expect(mockShowToast).toHaveBeenNthCalledWith(

@@ -1,3 +1,4 @@
+import type { XianFeePolicy } from "@xian-tech/client";
 import React from "react";
 
 import { formatNumber } from "../lib/format";
@@ -14,18 +15,18 @@ import { Button } from "./Button";
 export function UnusedChiBanner({
   supplied,
   estimate,
-  chiRate,
+  feePolicy,
   onUseEstimate,
 }: {
   supplied: number;
   estimate: { estimated: number; supply: number } | null;
-  chiRate: number | null;
+  feePolicy: XianFeePolicy | null;
   onUseEstimate?: () => void;
 }) {
   const cost = estimate
     ? unusedChiCost({ supplied, estimated: estimate.estimated, margin: estimate.supply - estimate.estimated })
     : null;
-  const warning = cost ? unusedChiWarning(cost, chiRate) : null;
+  const warning = cost ? unusedChiWarning(cost, feePolicy) : null;
   if (!estimate || !cost || !warning) {
     return null;
   }
