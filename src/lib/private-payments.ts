@@ -1,4 +1,4 @@
-import { discoverMatRiCTPool, loadMatRiCTHistory, loadPrivatePaymentFeeCap } from "@xian-tech/client/matrict";
+import { discoverMatRiCTPool, createMatRiCTHistoryLoader, loadMatRiCTCheckpoint, loadPrivatePaymentFeeCap } from "@xian-tech/client/matrict";
 import {
   PrivateWalletProduct,
   privateHistoryOptions,
@@ -14,6 +14,8 @@ import {
 } from "./wallet-controller";
 import { updateWalletState, type StoredWalletState } from "./storage";
 import { rpcClientForState } from "./network-client";
+
+const loadMatRiCTHistory = createMatRiCTHistoryLoader();
 
 async function unlocked() {
   const wallet = await loadUnlockedWalletMaterial();
@@ -77,6 +79,7 @@ export function createPrivatePayments(
       });
       if (!saved) throw Error("Private wallet changed before saving");
     },
+    checkpoint: async (pin) => String((await loadMatRiCTCheckpoint(privateHistoryOptions(pin))).height),
     history: async (pin) => {
       const history = await loadMatRiCTHistory(privateHistoryOptions(pin));
       return { height: String(history.height), history };

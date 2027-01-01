@@ -18,7 +18,8 @@ const mockPin: PrivateNodePin = {
 jest.mock("@xian-tech/client/matrict", () => ({
   ...jest.requireActual("@xian-tech/client/matrict"),
   loadPrivatePaymentFeeCap: (...args: unknown[]) => mockFeeCap(...args),
-  loadMatRiCTHistory: async () => ({ height: 12 }),
+  createMatRiCTHistoryLoader: () => async () => { throw Error("Unexpected ledger scan"); },
+  loadMatRiCTCheckpoint: async () => ({ height: 12 }),
 }));
 jest.mock("@xian-tech/client/matrict-product", () => {
   const actual = jest.requireActual("@xian-tech/client/matrict-product");

@@ -16,6 +16,14 @@ const pin = {
   version: 1, trust: "validating-node", rpc_url: "http://localhost/", chain_id: "chain",
   first_block_hash: "1".repeat(64), pool_id: "2".repeat(64),
 };
+// V4 paths for an enabled pool with both counts at zero.
+const poolRoot = "54df4afe7bb4b81f891b2af9745460b0b7a465ac8551506ef245c3e999cc8723";
+const proofs = [
+  "A9v+GspW4pLC4pMN0/Bn/DLdhhLlhiCA/x3aHb9DRsxB4e/LbT61j9+ZC5TynjtAKkOQiTk9t9dQvf3WvHiRxQ==",
+  "dM0qJegty9c4S3/hjkF199LmTSHWjV4y0bCIxxhV8+Wq3SICEJAqyHVr0WEYwcnqjGyT1dH+9ZrRB7F0o6yOY7cUV7r1sZp0tLfj/Yuk8EpWhcPSFEWPMRRhn+XyGu8F",
+  "dM0qJegty9c4S3/hjkF199LmTSHWjV4y0bCIxxhV8+Wq3SICEJAqyHVr0WEYwcnqjGyT1dH+9ZrRB7F0o6yOY6fA7euxzZnFNXkDDk/gFQmwGNuv+LlGZfqgYvhFZrdY",
+  "A9v+GspW4pLC4pMN0/Bn/DLdhhLlhiCA/x3aHb9DRszsuE8EDIHov1QHGv7bVVAtlgWItQJ7hdPomX+gEh9AgQ=="
+];
 const sender = "a".repeat(64);
 const network = {
   activeNetworkId: "local", publicKey: sender, rpcUrl: pin.rpc_url,
@@ -38,17 +46,21 @@ beforeEach(() => {
   global.fetch = jest.fn(async (url, init) => {
     const request = init?.body ? JSON.parse(String(init.body)) : undefined;
     const path = request?.params?.path ?? new URL(String(url)).searchParams.get("path")?.replaceAll('"', "") ?? "";
-    routes.push(request?.method === "block" ? "/block" : path);
+    routes.push(request?.method === "commit" ? "/commit" : path);
     const abci = (value: unknown) => ({
       response: { code: 0, height: "12", info: "dict", key: btoa("__fee_policy"), value: btoa(JSON.stringify(value)) },
     });
     let result: unknown;
     if (new URL(String(url)).pathname === "/status") result = { node_info: { network: pin.chain_id } };
-    else if (request?.method === "block") {
-      result = { block_id: { hash: pin.first_block_hash }, block: { header: { height: "1", chain_id: pin.chain_id } } };
-    } else if (path === "/matrict/status") {
+    else if (request?.method === "commit") {
+      const {height} = request.params;
+      result = { signed_header: {
+        commit: {height, block_id: {hash: pin.first_block_hash}},
+        header: {height, chain_id:pin.chain_id, app_hash:poolRoot},
+      }};
+    } else if (path === "/matrict/status/proof=1") {
       result = abci({ enabled: true, suite: "xian-matrict-n50-v1", chain_id: pin.chain_id,
-        pool_id: pin.pool_id, height: 12, app_hash: "3".repeat(64), note_count: 0, serial_count: 0 });
+        pool_id: pin.pool_id, height: 12, app_hash: poolRoot, proofs, note_count: 0, serial_count: 0 });
     } else if (path === "/get/__fee_policy") {
       result = abci({ tx_fee_mode: "paid_metered", max_tx_chi: 410, max_block_chi: 4_100 });
     } else if (path.startsWith("/simulate_tx/")) {
