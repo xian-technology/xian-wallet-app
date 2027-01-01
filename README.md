@@ -51,8 +51,9 @@ flowchart LR
 
 ## Quick Start
 
-To use the wallet on Android, install the APK from the
-[latest release](https://github.com/xian-technology/xian-wallet-app/releases).
+To use the wallet on Android, download `xian-wallet-app-<version>-android.apk`
+from the [latest release](https://github.com/xian-technology/xian-wallet-app/releases)
+and check the file against its entry in `SHA256SUMS` before installing.
 
 For any platform, install Node.js and check out
 [`xian-js`](https://github.com/xian-technology/xian-js) beside this repository.
@@ -307,12 +308,16 @@ finalization. For anything visible, also run the app on a device or emulator.
 version code and iOS build number together. Keep the Rust crate version in
 `src-tauri/Cargo.toml` and `Cargo.lock` in sync with `package.json`.
 
-Each release contains the signed APK, Android export, metadata, Windows x64
-installer, universal macOS DMG, Linux x64 AppImage and Debian package.
-The assembly job checks all four desktop files against the expected version,
-architecture and runner before generating `SHA256SUMS`. Only the final tag
-job can publish. Running the workflow by hand builds the same `wallet-release`
-artifact for review without publishing it. Build outputs stay out of Git.
+Each GitHub release contains five installers and `SHA256SUMS`. The
+assembly job checks the signed Android APK, Windows x64 installer,
+universal macOS DMG, Linux x64 AppImage and Debian package against the
+expected filenames for that version. It writes one checksum per installer.
+Only the final tag job can publish. Running the workflow by hand builds
+the same `wallet-release` artifact for review without publishing it.
+
+The release workflow keeps the Expo Android export, `app.json`,
+`package.json` and `package-lock.json` in a separate `android-export`
+Actions artifact for 14 days. Build outputs stay out of Git.
 
 Every APK must be signed with the same release key, or Android refuses it as an
 update. The workflow takes the key from the repository secrets

@@ -36,14 +36,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ github.repository_owner }}/xian-js
-          ref: &sdk-ref 8c5ff581fd021b9fdb923300000b6058b080b8ae
+          ref: &sdk-ref 007af853996888f7c29e4882b6861b9f2ddf2dff
           path: xian-js
 
       - name: Check out xian-contracting
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ github.repository_owner }}/xian-contracting
-          ref: edd47255d946dc732f84c7a7a1101dea60f60993
+          ref: 5c6998e0dd119a7da67a0302a5e42aae7d2b4d96
           path: xian-contracting
 
       - name: Set up Node.js
@@ -119,20 +119,20 @@ jobs:
         working-directory: xian-wallet-app
         run: npx --no-install expo export --platform android --output-dir dist-release
 
-      - name: Pack release artifacts
+      - name: Keep the Expo export and build metadata for CI review
         working-directory: xian-wallet-app
         run: |
           version="$(node -p 'require("./package.json").version')"
-          mkdir -p release-dist
-          tar -czf "release-dist/xian-wallet-app-${version}-android-export.tar.gz" \
+          mkdir -p android-export
+          tar -czf "android-export/xian-wallet-app-${version}-android-export.tar.gz" \
             -C dist-release .
-          cp app.json package.json package-lock.json release-dist/
+          cp app.json package.json package-lock.json android-export/
 
-      - name: Upload validated release artifacts
+      - name: Upload the CI-only Android export
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: release-dist
-          path: xian-wallet-app/release-dist/*
+          name: android-export
+          path: xian-wallet-app/android-export/
           if-no-files-found: error
           retention-days: 14
 
@@ -211,19 +211,22 @@ jobs:
           path: unsigned
 
       - name: Sign APK
+        id: apk
         env:
           XIAN_ANDROID_KEYSTORE_BASE64: ${{ secrets.XIAN_ANDROID_KEYSTORE_BASE64 }}
           XIAN_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.XIAN_ANDROID_KEYSTORE_PASSWORD }}
           XIAN_ANDROID_CERT_SHA256: a33a41d1c296be810fc1e2ee1b5edd61c0a40006e0e38d1cbfc943a80a486094
         run: |
-          version="$(jq -r .version package.json)"
-          scripts/sign-apk.sh unsigned/app-release-unsigned.apk "xian-wallet-app-${version}.apk" "${version}"
+          version="$(jq -er .version package.json)"
+          name="xian-wallet-app-${version}-android.apk"
+          scripts/sign-apk.sh unsigned/app-release-unsigned.apk "$name" "$version"
+          echo "path=$name" >> "$GITHUB_OUTPUT"
 
       - name: Upload signed APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: signed-apk
-          path: xian-wallet-app-*.apk
+          path: ${{ steps.apk.outputs.path }}
           if-no-files-found: error
           retention-days: 14
 
@@ -237,46 +240,40 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      files: ${{ steps.package.outputs.files }}
     steps:
       - name: Check out packaging script
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
-      - name: Download validated release artifacts
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with:
-          name: release-dist
-          path: release-dist
-
       - name: Download signed APK
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: signed-apk
-          path: release-dist
+          path: downloads/signed-apk
 
       - name: Download the tested desktop packages
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: xian-desktop-*
-          path: desktop
+          path: downloads
 
-      - name: Check all four packages and give them stable download names
-        run: node scripts/pack-desktop.cjs desktop release-dist
-
-      - name: Write checksums
-        working-directory: release-dist
+      - name: Package the five installers and their checksums
+        id: package
         run: |
-          version="$(jq -er .version package.json)"
-          test -s "xian-wallet-app-${version}.apk"
-          sha256sum -- * > ../SHA256SUMS
-          mv ../SHA256SUMS .
+          {
+            echo 'files<<EOF'
+            node scripts/pack-release.cjs downloads release-dist
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
 
       - name: Upload the complete release
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: wallet-release
-          path: release-dist/*
+          path: ${{ steps.package.outputs.files }}
           if-no-files-found: error
           retention-days: 14
 
@@ -305,4 +302,4 @@ jobs:
             **Desktop signing notice** — The Windows installer is unsigned. The macOS app has an ad hoc signature and is not notarized. Windows or macOS may warn you or block installation. Linux packages are unsigned. Compare the file's SHA-256 with `SHA256SUMS` before installing. [Installation guide](https://docs.xian.technology/tools/xian-wallet-app.html#install-or-build)
 
             ${{ needs.build.outputs.notes }}
-          files: release-dist/*
+          files: ${{ needs.assemble.outputs.files }}

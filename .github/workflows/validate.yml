@@ -29,8 +29,8 @@ jobs:
           version: 1.7.12
           pyflakes: false
 
-      - name: Test desktop packaging
-        run: node --test scripts/pack-desktop.test.cjs
+      - name: Test installer packaging and checksums
+        run: node --test scripts/pack-release.test.cjs
 
       - name: Test APK signing
         run: scripts/sign-apk.test.sh
@@ -47,14 +47,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ github.repository_owner }}/xian-js
-          ref: &sdk-ref 8c5ff581fd021b9fdb923300000b6058b080b8ae
+          ref: &sdk-ref 007af853996888f7c29e4882b6861b9f2ddf2dff
           path: xian-js
 
       - name: Checkout xian-contracting
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: ${{ github.repository_owner }}/xian-contracting
-          ref: edd47255d946dc732f84c7a7a1101dea60f60993
+          ref: 5c6998e0dd119a7da67a0302a5e42aae7d2b4d96
           path: xian-contracting
 
       - name: Checkout xian-meta

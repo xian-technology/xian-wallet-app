@@ -6,6 +6,31 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 
 ## Unreleased
 
+## 0.10.0 - 2027-01-01
+
+### Breaking
+
+- **Signing requires a saved chain ID.** For a network without one, ask
+  the operator for the expected ID and enter it in **Settings → Networks**.
+  The wallet checks the ID against a fresh response from the node before
+  signing. New wallets start with `xian-local-1` on `127.0.0.1:26657`.
+
+### Changed
+
+- GitHub releases contain the five installers and `SHA256SUMS`. Android
+  downloads use the name `xian-wallet-app-0.10.0-android.apk` for this
+  release. The Expo export and build metadata are available in the
+  `android-export` artifact of the release workflow for 14 days.
+- **Max** uses the full balance on free networks. On paid networks it
+  leaves room for the fee budget, including the margin, within the
+  network's chi limit. Reviews show estimated fees separately from any
+  higher fee limit. If the wallet cannot verify the fee policy, reconnect
+  before using **Max**.
+- Site payments wait until the wallet can read previous requests and save
+  the new transaction hash, including for manual approvals. After storage
+  recovers, approve again. Repeated requests get the saved hash and an
+  indication of whether submission was confirmed.
+
 ### Fixed
 
 - **The Linux wallet opens on computers where WebKit cannot use the graphics
@@ -23,16 +48,6 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 - WalletConnect checks the sender a site names before preparing a transaction
   or sending a call. A saved rule stays with the approved account and chain
   if you switch wallets before the site receives its answer.
-- Site payments wait until the wallet can read previous requests and save
-  the new transaction hash, including for manual approvals. After storage
-  recovers, approve again. Repeated requests get the saved hash and an
-  indication of whether submission was confirmed.
-- The wallet checks the configured chain ID against a live node before
-  signing. Enter the expected ID for older networks in **Settings → Networks**.
-  Older activity without an ID stays visible without an explorer link.
-- **Max** uses the full balance on free networks. Paid networks reserve the
-  supplied budget, including the margin, within the network's chi limit.
-  Reviews show estimated fees separately from any higher fee limit.
 - Private payments show a short explanation for recognized refusals and
   tell you to check the status when the outcome is uncertain. Node response
   text stays out of these notices, including in Advanced calls and results
@@ -43,7 +58,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
 - Editing a network's chain ID clears the previous chain's balances,
   staking data and names even when the node URL stays the same.
   Saved payments stay with the configured chain. Older local entries
-  without a saved chain ID remain visible as **Chain unknown**.
+  without a saved chain ID remain visible as **Chain unknown** without
+  an explorer link.
 - **Activity** warns when the node supplies incomplete transaction data.
   Transaction details and swap reviews now show all 30 decimal places
   when the amount needs them.
