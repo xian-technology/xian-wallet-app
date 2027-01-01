@@ -109,8 +109,8 @@ test("approve a validator allowance and sign a delegation only after review", as
     "validators.get_validators_page": { validators: [{
       moniker: "Berlin", account: recipient, commission_bps: 725, total_bond: 600000,
       status: "active", pending_slash_count: 0, active: true, meets_min_bonds: true
-    }] },
-    "validators.get_pending_unbond_page": { unbonds: [] }
+    }], next_cursor: null },
+    "validators.get_pending_unbond_page": { unbonds: [], next_cursor: null }
   });
   await click(page, "Settings");
   await click(page, "Staking");
