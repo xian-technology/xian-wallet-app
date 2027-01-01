@@ -272,7 +272,7 @@ npm run desktop:test
 On Linux, `scripts/linux-tests/start.sh <wallet binary>` starts the native app on a
 virtual screen. It checks that the first page appears, also with a graphics driver
 that WebKit cannot open, and that a failed start shows a message. The top of the
-script lists the packages it needs. CI runs it on the binary and on the unpacked AppImage.
+script lists the packages it needs. CI runs it on the binary and on the AppImage.
 
 CI builds packages for each operating system. On a fresh GitHub-hosted Windows
 runner, it installs the NSIS package and drives the app through Windows UI
