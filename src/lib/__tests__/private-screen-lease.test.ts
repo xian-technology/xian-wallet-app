@@ -117,7 +117,7 @@ it("invalidates old reviews before local signing when an account or screen leave
   product.dispose(); await expect(mockPlatform.identity()).rejects.toThrow("screen changed");
 });
 
-it("keeps a private approval only on its chain without its record when receipt lookup times out", async () => {
+it.each(["timeout", "unknown"])("keeps a private approval pending without its record on %s", async outcome => {
   await AsyncStorage.clear();
   createPrivatePayments(jest.fn());
   const hash = "B".repeat(64);
@@ -130,12 +130,14 @@ it("keeps a private approval only on its chain without its record when receipt l
     await onPreparedTransaction?.(prepared);
     expect(persist).toHaveBeenCalledWith(prepared);
     expect(await loadLocalActivityTxs(activityNetworkKey(wallet))).toHaveLength(1);
-    throw Error("receipt lookup timed out");
+    if (outcome === "timeout") throw Error("receipt lookup timed out");
+    return { submitted: false, finalized: false, admission: "unknown", txHash: hash, message: "private record" } as never;
   });
   try {
     await expect(mockPlatform.send({
       contract: "con_native_shielded_pool", function: "pay", kwargs: { record: "private record" },
-    }, 450, async () => undefined, persist)).rejects.toThrow("receipt lookup timed out");
+    }, 450, async () => undefined, persist)).rejects.toThrow(outcome === "timeout" ? /receipt lookup timed out/ : /check its status/i);
+    expect(await AsyncStorage.getItem("xian_pending_sends")).toContain(hash);
     const switched = { ...wallet, networkPresets: [{ id: "local", chainId: "other" }] };
     expect(await loadLocalActivityTxs(activityNetworkKey(switched))).toEqual([]);
     expect(await loadLocalActivityTxs(activityNetworkKey(wallet))).toMatchObject([{

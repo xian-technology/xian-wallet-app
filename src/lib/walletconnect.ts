@@ -45,6 +45,7 @@ import {
 } from "./storage";
 import { parseWatchedAsset } from "./watched-asset";
 import { loadUnlockedWalletMaterial, reasonNotReady } from "./wallet-controller";
+import { siteSubmission } from "./private-results";
 import { NonceStorageError } from "./pending-sends";
 import { ChainMismatchError, XianRpcClient } from "./rpc-client";
 import { rpcClientForState } from "./network-client";
@@ -587,7 +588,7 @@ async function executeTransaction(
       if (method === "xian_prepareTransaction") return rpc.buildTransaction({ ...call, sender: state.publicKey });
       const result = await journal.send(rpc.sendCall({ ...call, privateKey, ...options }));
       await recordSubmittedTransaction(rpc, state, { ...call, sender: state.publicKey }, result);
-      return result;
+      return siteSubmission(call, result);
     }
 
     case "xian_signTransaction":
@@ -604,7 +605,7 @@ async function executeTransaction(
       if (method === "xian_signTransaction") return signedTx;
       const result = await journal.send(rpc.sendSignedTransaction(signedTx, options));
       await recordSubmittedTransaction(rpc, state, payload, result);
-      return result;
+      return siteSubmission(payload, result);
     }
 
     default:

@@ -5,6 +5,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { XianClientError } from "@xian-tech/client";
 import { ActivityIndicator, Pressable, ScrollView, View } from "react-native";
 import { pickPrivateFile, saveFile, sharePrivateFile } from "../lib/private-files";
 import * as Clipboard from "expo-clipboard";
@@ -171,7 +172,9 @@ export function PrivatePaymentsScreen({
     [progress, setProgress] = useState("");
   const setMessage = (text: string) => setNotice(text ? { text, tone: "muted" } : null);
   const fail = (error: unknown) => {
-    const text = error instanceof Error ? error.message : String(error);
+    const text = error instanceof XianClientError
+      ? "The wallet could not verify the private network. Check the node and try again."
+      : error instanceof Error ? error.message : String(error);
     if (text === PRIVATE_XIAN_ONE_PIECE) setOnePiece(true);
     setNotice({ text, tone: "danger" });
   };

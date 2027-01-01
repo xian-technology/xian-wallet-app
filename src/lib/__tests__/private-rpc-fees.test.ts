@@ -1,3 +1,4 @@
+import { scheduleTransactionStatusToast, transactionFailed } from "../transaction-notifications";
 import { XianRpcClient } from "../rpc-client";
 
 const mockLoadState = jest.fn();
@@ -120,6 +121,24 @@ it("clamps the generic allowance estimate at the configured cap and keeps native
   await expect(rpc.estimateChi({ sender, ...allowance })).resolves.toEqual({ estimated: 409, supply: 410 });
   expect(routes.filter(path => path.startsWith("/simulate_tx/"))).toHaveLength(1);
   expect(routes).toContain("/get/__fee_policy");
+});
+
+it.each([
+  [{ admission: "rejected", message: "nonce is too low" }, /transaction number/],
+  [{ admission: "unknown", message: "sensitive" }, /check its status/i],
+  [{ admission: "rejected", message: "sensitive" }, /node refused/i],
+  [{ admission: "accepted", receipt: { success: false, message: "sensitive" } }, /transaction failed/i],
+])("uses curated messages for private calls made through Advanced (%j)", async (outcome, message) => {
+  jest.spyOn(rpc, "sendCall").mockResolvedValueOnce({ ...outcome, submitted: false, finalized: false, txHash: "HASH" } as never);
+  const result = await rpc.sendTransaction({ privateKey: "test", ...record, chi: 410 });
+  expect(result.message).toMatch(message);
+  if (outcome.admission === "unknown") {
+    expect(transactionFailed(result)).toBe(false);
+    const toast = jest.fn();
+    scheduleTransactionStatusToast(toast, undefined, result, 0);
+    expect(toast).toHaveBeenCalledWith("Transaction pending.", "info", expect.objectContaining({ detail: result.message }));
+  }
+  expect(JSON.stringify(result)).not.toContain("sensitive");
 });
 
 it("keeps implicit private budgets out of generic preparation and submission", async () => {

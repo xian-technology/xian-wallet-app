@@ -1,4 +1,5 @@
 import React from "react";
+import { AbciError } from "@xian-tech/client";
 import * as Clipboard from "expo-clipboard";
 import * as Sharing from "expo-sharing";
 import * as Picker from "expo-document-picker";
@@ -401,6 +402,22 @@ it("drops a late import after changing network and returning to the same account
     finish(invoice);
   });
   expect(s.getByLabelText("Invoice of the receiver").props.value).toBe("");
+});
+
+it("keeps raw node errors out of payment preparation", async () => {
+  const answer = mockRun.getMockImplementation()!;
+  mockRun.mockImplementation(async (cmd) => {
+    if (cmd.action === "prepare") throw new AbciError("sensitive node text");
+    return answer(cmd);
+  });
+  const s = await render(<PrivatePaymentsScreen />);
+  await fireEvent.press(await s.findByText("Withdraw XIAN"));
+  await fireEvent.changeText(s.getByLabelText("Amount in XIAN"), "1");
+  await fireEvent.changeText(s.getByLabelText("Public XIAN account"), "a".repeat(64));
+  await fireEvent.changeText(s.getByLabelText("Private wallet password"), "secret");
+  await fireEvent.press(s.getByText("Review payment"));
+  await s.findByText(/could not verify the private network/i);
+  expect(s.queryByText(/sensitive/)).toBeNull();
 });
 
 it("shows a failure as one, and success not", async () => {

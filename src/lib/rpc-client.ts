@@ -40,6 +40,7 @@ import { activityNetworkKey, isHistoryRecord, makeLocalActivityTx, saveLocalActi
 import { assertRpcTransportAllowed, ChainMismatchError, expectedChainId, requireConfiguredChain } from "./network-security";
 import { cancelUnsentNonce, holdNonce, PENDING_SEND_MS, releaseNonce, type PendingSend } from "./pending-sends";
 import { SimulationFailedError, simulationFailure } from "./simulation";
+import { displayedOutcome } from "./private-results";
 import { watchTransfers, type ReceivedAmount } from "./transfer-feed";
 
 const EARLIER_SEND_OPEN = "An earlier transaction of this account is not confirmed yet. Wait for it. " +
@@ -158,11 +159,12 @@ type SendStatus = Pick<TransactionSubmission, "submitted" | "admission" | "final
 
 export interface SendOutcome extends SendStatus {
   executionFailed?: boolean;
+  privatePending?: boolean;
   message?: string;
 }
 
-const refused = ({ finalized, submitted, admission }: SendStatus): boolean =>
-  !finalized && (!submitted || admission === "rejected");
+const refused = ({ finalized, submitted, admission }: SendStatus, privateCall: boolean): boolean =>
+  !finalized && (admission === "rejected" || (!submitted && !privateCall));
 
 /** A receipt establishes execution independently of the observed admission. */
 function executedOutcome(submission: SendStatus, receipt: TransactionReceipt): SendOutcome {
@@ -493,7 +495,7 @@ export class XianRpcClient {
   ): Promise<TransactionSubmission> {
     const { chain_id: chainId, sender, nonce } = tx.payload;
     const material = await loadUnlockedWalletMaterial();
-    return this.holdingNonce(activityOf(material?.state, tx.payload), onPreparedTransaction, async (hold) => {
+    return this.holdingNonce(activityOf(material?.state, tx.payload), isPrivatePaymentCall(tx.payload), onPreparedTransaction, async (hold) => {
       await hold({ chainId, sender, nonce: String(nonce) }, prepareTransaction(tx, this.client.vmProfile));
       return this.broadcastSignedTransaction(tx, options);
     });
@@ -526,21 +528,21 @@ export class XianRpcClient {
       if (!localHash) throw error;
       submission = { submitted: true, admission: "unknown", finalized: false, txHash: localHash };
     }
-    if (submission.receipt) return executedOutcome(submission, submission.receipt);
+    if (submission.receipt) return displayedOutcome(opts, executedOutcome(submission, submission.receipt));
     if (submission.submitted && submission.admission !== "rejected") {
       const receipt = await this.receiptWithin(submission.txHash, 10_000);
       if (receipt) {
         if (submission.txHash) await releaseNonce(submission.txHash).catch(() => undefined);
-        return executedOutcome(submission, receipt);
+        return displayedOutcome(opts, executedOutcome(submission, receipt));
       }
     }
-    return {
+    return displayedOutcome(opts, {
       submitted: submission.submitted,
       admission: submission.admission,
       finalized: submission.finalized,
       txHash: submission.txHash,
       message: normalizeMessage(submission.message)
-    };
+    });
   }
 
   /** Automatic calls use the SDK's serialized release/quarantine nonce lifecycle. */
@@ -570,7 +572,7 @@ export class XianRpcClient {
     if (!material || material.privateKey !== privateKey) throw new Error("wallet is locked");
     const sender = material.state.publicKey;
     let nonce = "";
-    return this.holdingNonce(activityOf(material.state, request), onPreparedTransaction, (hold) => this.client.sendTx({
+    return this.holdingNonce(activityOf(material.state, request), isPrivatePaymentCall(request), onPreparedTransaction, (hold) => this.client.sendTx({
       ...request, chainId, sender,
       onPreparedTransaction: (prepared) => hold({ chainId, sender, nonce }, prepared),
       signer: {
@@ -591,6 +593,7 @@ export class XianRpcClient {
    */
   private async holdingNonce(
     note: NoteActivity,
+    privateCall: boolean,
     onPreparedTransaction: OnPreparedTransaction | undefined,
     send: (hold: (scope: Omit<PendingSend, "txHash">, prepared: PreparedTransaction) => Promise<void>) => Promise<TransactionSubmission>
   ): Promise<TransactionSubmission> {
@@ -609,19 +612,19 @@ export class XianRpcClient {
         held = pending;
         await note({ txHash: pending.txHash, admission: "unknown" });
       });
-      if (held && refused(result)) await note({ txHash: held.txHash, admission: "rejected", message: result.message });
+      if (held && refused(result, privateCall)) await note({ txHash: held.txHash, admission: "rejected", message: result.message });
       return result;
     } finally {
-      if (held) await this.settleNonce(held, result);
+      if (held) await this.settleNonce(held, result, privateCall);
     }
   }
 
-  private async settleNonce(held: PendingSend, result: TransactionSubmission | undefined): Promise<void> {
+  private async settleNonce(held: PendingSend, result: TransactionSubmission | undefined, privateCall: boolean): Promise<void> {
     if (!result || result.admission === "unknown") {
       // What is stored decides when to send again; the client would wait until the app is closed.
       await this.client.resetNonceReservation(held.sender, held.chainId);
     }
-    if (result && (result.finalized || refused(result))) {
+    if (result && (result.finalized || refused(result, privateCall))) {
       await releaseNonce(held.txHash).catch(() => undefined);
     }
   }

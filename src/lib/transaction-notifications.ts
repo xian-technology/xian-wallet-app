@@ -58,6 +58,7 @@ function failureMessage(result: SendOutcome): string | undefined {
 
 export function transactionFailed(result: SendOutcome): boolean {
   if (result.finalized) return result.executionFailed === true;
+  if (result.privatePending) return false;
   return !result.submitted || result.admission === "rejected";
 }
 
@@ -92,7 +93,7 @@ function finalStatus(
       icon: "success",
     };
   }
-  return { message: "Transaction pending.", tone: "info", icon: "info" };
+  return { message: "Transaction pending.", tone: "info", icon: "info", detail: result.privatePending ? result.message : undefined };
 }
 
 export function transactionSucceeded(result: SendOutcome): boolean {

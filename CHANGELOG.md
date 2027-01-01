@@ -35,7 +35,8 @@ Earlier releases are on [GitHub](https://github.com/xian-technology/xian-wallet-
   Reviews show estimated fees separately from any higher fee limit.
 - Private payments show a short explanation for recognized refusals and
   tell you to check the status when the outcome is uncertain. Node response
-  text stays out of these notices.
+  text stays out of these notices, including in Advanced calls and results
+  sent to sites.
 - Activity keeps private payment records and node messages out of pending,
   failed and indexed payment details. The next local journal update removes
   these fields from older entries without changing payment recovery data.

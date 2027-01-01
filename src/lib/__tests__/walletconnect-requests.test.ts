@@ -746,6 +746,35 @@ describe("WalletConnect request resolution", () => {
     } });
   });
 
+  it.each([
+    [{ admission: "rejected", message: "nonce is too low" }, /transaction number/],
+    [{ admission: "unknown", message: "sensitive" }, /check its status/i],
+    [{ admission: "rejected", message: "sensitive" }, /node refused/i],
+  ])("returns only public fields and a curated private outcome to a site (%j)", async (outcome, message) => {
+    const id = await queueSendCall({ contract: "con_native_shielded_pool", function: "pay", kwargs: { record: "sensitive" }, chi: 500 });
+    mockBroadcast.mockImplementationOnce(async () => ({
+      ...outcome, submitted: false, finalized: false, txHash: "SENT", response: { log: "sensitive" },
+    }));
+    await approveWalletConnectRequest(queuedRequest(id)!);
+    expect(mockRespondSessionRequest).toHaveBeenCalledWith({ topic: "topic", response: {
+      id, result: expect.objectContaining({ message: expect.stringMatching(message), txHash: "SENT", response: {} }),
+    } });
+    expect(JSON.stringify(mockRespondSessionRequest.mock.calls)).not.toContain("sensitive");
+  });
+
+  it("keeps the public result of a finalized private payment without the receipt payload", async () => {
+    const id = await queueSendCall({ contract: "con_native_shielded_pool", function: "pay", kwargs: { record: "sensitive" }, chi: 500 });
+    mockBroadcast.mockImplementationOnce(async () => ({
+      admission: "accepted", submitted: true, finalized: true, txHash: "SENT",
+      receipt: { success: false, message: "sensitive", execution: "sensitive" }, response: { log: "sensitive" },
+    }));
+    await approveWalletConnectRequest(queuedRequest(id)!);
+    expect(mockRespondSessionRequest).toHaveBeenCalledWith({ topic: "topic", response: {
+      id, result: expect.objectContaining({ receipt: { success: false, txHash: "SENT", response: {} } }),
+    } });
+    expect(JSON.stringify(mockRespondSessionRequest.mock.calls)).not.toContain("sensitive");
+  });
+
   it("describes a lost broadcast outcome as unconfirmed to both the user and the site", async () => {
     const id = await queueSendCall();
     mockBroadcast.mockImplementationOnce(async () => { throw new Error("transport lost"); });
